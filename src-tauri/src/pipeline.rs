@@ -272,9 +272,10 @@ fn capture_once(app: &AppHandle, shared: &Shared, scope: Scope) -> Result<Captur
             .collect();
         save_rejections(app, &stats.rejections);
         return Err(format!(
-            "No complete inventory found (checked {} memory blocks, {scanned_mb} MB, in {duration_ms} ms; {} possible copies){}",
+            "No complete inventory found (checked {} memory blocks, {scanned_mb} MB, in {duration_ms} ms; {} possible copies, {} XPInfo keys){}",
             stats.regions,
             stats.candidates,
+            stats.anchors,
             if reasons.is_empty() { String::new() } else { format!("; rejected: {}", reasons.join("; ")) }
         ));
     };

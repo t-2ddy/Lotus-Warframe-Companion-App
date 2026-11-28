@@ -5,6 +5,13 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Fixed
+- Capture: accounts whose inventory doesn't open with `SubscribedToEmails` were never found
+  ("0 possible copies" at every login and mission end). Reported for an account made through
+  Steam, which likely has no `SubscribedToEmails` field at all. The scanner now also looks for
+  the `"XPInfo":` key every inventory has and steps back to the document's opening brace. The
+  capture error now also says how many `XPInfo` keys were seen.
+
 ## [1.1.0] — 2026-11-27
 
 ### Added

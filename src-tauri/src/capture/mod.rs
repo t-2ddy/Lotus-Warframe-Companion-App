@@ -20,6 +20,14 @@ pub use source::{FileSource, MemorySource, Region, SliceSource};
 pub const SIGNATURE: &[u8] = br#"{"SubscribedToEmails":"#;
 /// Keys a real inventory must contain; rules out other objects that share the opening.
 const REQUIRED_KEYS: [&[u8]; 2] = [br#""MiscItems":"#, br#""XPInfo":"#];
+/// Fallback search for accounts whose inventory doesn't open with `SubscribedToEmails`: the
+/// server keeps an account's fields in the order they were added, so the first key varies.
+/// Every inventory has this key; the scan steps back from it to the start of the document.
+const ANCHOR: &[u8] = br#""XPInfo":"#;
+/// How far back from the anchor the document's opening brace may be.
+const MAX_LOOKBACK: usize = 8 * 1024 * 1024;
+/// Possible openings tried per anchor before giving up on it.
+const MAX_STARTS_PER_ANCHOR: usize = 8;
 /// A real inventory is around 1 MB; anything this small is something else.
 const MIN_DOC: usize = 64 * 1024;
 /// Stop following a candidate past this size.
@@ -55,16 +63,28 @@ pub struct ScanStats {
     pub regions: usize,
     pub bytes_scanned: u64,
     pub candidates: usize,
+    /// Places the fallback key (`"XPInfo":`) was seen, whether or not a document was found around it.
+    pub anchors: usize,
     pub rejections: Vec<Rejection>,
 }
 
 /// Scans every region and returns the best inventory copy found, if any.
 pub fn find_inventory(src: &dyn MemorySource) -> (Option<Snapshot>, ScanStats) {
     let finder = Finder::new(SIGNATURE);
-    let overlap = SIGNATURE.len() - 1;
+    let anchor_finder = Finder::new(ANCHOR);
+    let overlap = SIGNATURE.len().max(ANCHOR.len()) - 1;
     let mut stats = ScanStats::default();
     let mut best: Option<Snapshot> = None;
     let mut buf = vec![0u8; CHUNK];
+    // Starts already followed, and the spans of accepted copies (an anchor inside one needs no work).
+    let mut tried = std::collections::HashSet::new();
+    let mut found: Vec<(u64, u64)> = Vec::new();
+    let keep = |snap: Snapshot, best: &mut Option<Snapshot>, found: &mut Vec<(u64, u64)>| {
+        found.push((snap.address, snap.address + snap.bytes.len() as u64));
+        if best.as_ref().map_or(true, |b| snap.bytes.len() > b.bytes.len()) {
+            *best = Some(snap);
+        }
+    };
 
     for region in src.regions() {
         stats.regions += 1;
@@ -80,16 +100,44 @@ pub fn find_inventory(src: &dyn MemorySource) -> (Option<Snapshot>, ScanStats) {
             stats.bytes_scanned += got as u64;
             for hit in finder.find_iter(&buf[..got]) {
                 let addr = pos + hit as u64;
+                if !tried.insert(addr) {
+                    continue;
+                }
                 stats.candidates += 1;
                 match follow_candidate(src, addr) {
-                    Ok(bytes) => {
-                        if best.as_ref().map_or(true, |b| bytes.len() > b.bytes.len()) {
-                            best = Some(Snapshot { address: addr, bytes });
-                        }
-                    }
+                    Ok(bytes) => keep(Snapshot { address: addr, bytes }, &mut best, &mut found),
                     Err((reason, sample)) => {
                         if stats.rejections.len() < MAX_REJECTIONS {
                             stats.rejections.push(Rejection { address: addr, reason, sample });
+                        }
+                    }
+                }
+            }
+            for hit in anchor_finder.find_iter(&buf[..got]) {
+                let anchor = pos + hit as u64;
+                if !tried.insert(anchor) {
+                    continue; // seen again in the overlap between chunks
+                }
+                stats.anchors += 1;
+                if found.iter().any(|&(s, e)| s < anchor && anchor < e) {
+                    continue;
+                }
+                for start in openings_before(src, anchor) {
+                    if !tried.insert(start) {
+                        continue;
+                    }
+                    stats.candidates += 1;
+                    match follow_candidate(src, start) {
+                        // The object has to contain the anchor, or it's some smaller object before it.
+                        Ok(bytes) if start + bytes.len() as u64 > anchor => {
+                            keep(Snapshot { address: start, bytes }, &mut best, &mut found);
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err((reason, sample)) => {
+                            if stats.rejections.len() < MAX_REJECTIONS {
+                                stats.rejections.push(Rejection { address: start, reason, sample });
+                            }
                         }
                     }
                 }
@@ -103,6 +151,78 @@ pub fn find_inventory(src: &dyn MemorySource) -> (Option<Snapshot>, ScanStats) {
         }
     }
     (best, stats)
+}
+
+/// Where the inventory holding the anchor at `anchor` may begin, nearest first.
+///
+/// Inside JSON an object that opens `{"` always follows `[`, `,`, `:` or whitespace (in a string a
+/// quote would be escaped). A `{"` after anything else, or right after unreadable memory, can only be
+/// the start of a document, so those are the only places tried.
+fn openings_before(src: &dyn MemorySource, anchor: u64) -> Vec<u64> {
+    const STEP: usize = 64 * 1024;
+    let floor = anchor.saturating_sub(MAX_LOOKBACK as u64);
+    let inside_json = |b: u8| matches!(b, b'[' | b',' | b':' | b' ' | b'\t' | b'\r' | b'\n');
+    let mut starts = Vec::new();
+    // First byte of the chunk above the current one, and a `{"` at that chunk's very first byte
+    // (its preceding byte is the last byte of the current chunk).
+    let mut above: Option<u8> = None;
+    let mut pending: Option<u64> = None;
+    let mut end = anchor;
+    while end > floor && starts.len() < MAX_STARTS_PER_ANCHOR {
+        let want = STEP.min((end - floor) as usize);
+        let (data, complete) = read_back(src, end, want);
+        let begin = end - data.len() as u64;
+        if let Some(at) = pending.take() {
+            if data.last().map_or(true, |&b| !inside_json(b)) {
+                starts.push(at);
+            }
+        }
+        for i in (0..data.len()).rev() {
+            if data[i] != b'{' || data.get(i + 1).copied().or(above) != Some(b'"') {
+                continue;
+            }
+            match i.checked_sub(1).map(|p| data[p]) {
+                Some(prev) if inside_json(prev) => {}
+                Some(_) => starts.push(begin + i as u64),
+                None => pending = Some(begin + i as u64),
+            }
+            if starts.len() >= MAX_STARTS_PER_ANCHOR {
+                return starts;
+            }
+        }
+        above = data.first().copied();
+        if !complete || data.is_empty() {
+            break;
+        }
+        end = begin;
+    }
+    // Memory before it is unreadable or out of range: nothing can precede it.
+    starts.extend(pending);
+    starts
+}
+
+/// The readable bytes just before `end`, up to `want` of them. Also says whether all `want` were read.
+/// A read touching an unreadable page fails as a whole, so on failure this goes back page by page.
+fn read_back(src: &dyn MemorySource, end: u64, want: usize) -> (Vec<u8>, bool) {
+    let mut buf = vec![0u8; want];
+    if src.read(end - want as u64, &mut buf) == want {
+        return (buf, true);
+    }
+    let mut kept = 0usize; // bytes kept at the end of buf
+    while kept < want {
+        let at = end - kept as u64;
+        let n = match (at % PAGE) as usize {
+            0 => PAGE as usize,
+            r => r,
+        }
+        .min(want - kept);
+        let from = want - kept - n;
+        if src.read(at - n as u64, &mut buf[from..from + n]) < n {
+            break;
+        }
+        kept += n;
+    }
+    (buf.split_off(want - kept), false)
 }
 
 /// Reads forward from a signature hit until the object closes, then checks that it's an inventory.
@@ -304,6 +424,69 @@ mod tests {
         let r = &stats.rejections[0];
         assert!(r.reason.contains("unreadable"), "{}", r.reason);
         assert_eq!(r.sample.len(), cut - start, "keeps everything up to the first bad page");
+    }
+
+    /// Like `fake_inventory`, but the first key isn't `SubscribedToEmails` (field order varies per account).
+    fn reordered_inventory(credits: u32) -> Vec<u8> {
+        let items: Vec<String> = (0..4000)
+            .map(|i| format!(r#"{{"ItemCount":{i},"ItemType":"/Lotus/Types/Items/MiscItems/Test{i}"}}"#))
+            .collect();
+        format!(
+            r#"{{"Created":{{"$date":{{"$numberLong":"1400000000000"}}}},"Upgrades":[{{"UpgradeFingerprint":"{{\"compat\":\"x\"}}"}}],"MiscItems":[{}],"XPInfo":[{{"ItemType":"/A","XP":1}}],"RegularCredits":{credits},"SubscribedToEmails":1}}"#,
+            items.join(",")
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn finds_inventory_with_other_first_key() {
+        let inv = reordered_inventory(5);
+        assert!(memchr::memmem::find(&inv, SIGNATURE).is_none());
+        // Junk with printable bytes right before the opening brace, as in a real heap.
+        let mut lead = b"junk {\"XPInfo\":[1], not json \x01\x02A".to_vec();
+        lead.extend_from_slice(&inv);
+        let mem = surround(&[&lead]);
+        let (snap, stats) = find_inventory(&SliceSource(mem));
+        assert_eq!(snap.expect("found from the XPInfo key").bytes, inv);
+        assert_eq!(stats.anchors, 2);
+    }
+
+    #[test]
+    fn finds_inventory_without_subscribed_field() {
+        // Accounts made through Steam may not have `SubscribedToEmails` anywhere.
+        let with = reordered_inventory(2);
+        let inv = String::from_utf8(with).unwrap().replace(r#","SubscribedToEmails":1"#, "").into_bytes();
+        assert!(memchr::memmem::find(&inv, b"SubscribedToEmails").is_none());
+        let mut lead = b"\x07".to_vec();
+        lead.extend_from_slice(&inv);
+        let (snap, _) = find_inventory(&SliceSource(surround(&[&lead])));
+        assert_eq!(snap.expect("found").bytes, inv);
+    }
+
+    #[test]
+    fn finds_reordered_inventory_at_start_of_readable_memory() {
+        // The opening brace is the very first readable byte: nothing before it to check.
+        let inv = reordered_inventory(6);
+        let mut mem = vec![0u8; 4096];
+        mem.extend_from_slice(&inv);
+        mem.extend_from_slice(&[0u8; 4096]);
+        let source = SplitSource { mem, splits: vec![4096], unreadable: Some(0..4096) };
+        let (snap, _) = find_inventory(&source);
+        assert_eq!(snap.expect("found").address, 4096);
+    }
+
+    #[test]
+    fn steps_back_across_region_boundary_to_the_start() {
+        // The XPInfo key sits in a later region than the opening brace.
+        let inv = reordered_inventory(9);
+        let start = 70_001;
+        let mut mem = vec![0u8; start];
+        mem.extend_from_slice(&inv);
+        mem.extend_from_slice(&[0u8; 10_000]);
+        let source = SplitSource { mem, splits: vec![start + 1000, start + 150_000], unreadable: None };
+        let (snap, _) = find_inventory(&source);
+        let snap = snap.expect("found");
+        assert_eq!((snap.address, snap.bytes), (start as u64, inv));
     }
 
     #[test]

@@ -202,8 +202,10 @@ memory APIs, `memchr`, `serde_json`, `rusqlite`, `zstd`, `ureq`.
    - `Logged in <name>`: the in-game name (the inventory doesn't contain it).
 2. **Capture** (`capture/`). Opens the game with a read-only handle
    (`PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`) and scans its heap for the inventory's
-   signature (`{"SubscribedToEmails":`). It cuts out the JSON object without parsing it (string-
-   and escape-aware), and keeps the largest copy that:
+   signature (`{"SubscribedToEmails":`). Some accounts (for example ones made through Steam) don't
+   have that field, so it also looks for `"XPInfo":` and steps back to the object's opening brace.
+   It cuts out the JSON object without parsing it (string- and escape-aware), and keeps the
+   largest copy that:
    - is at least 64 KB
    - contains `"MiscItems"` and `"XPInfo"`
    - parses as JSON
