@@ -7,6 +7,12 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.1.1",
+    fixes: [
+      "Fixed accounts that never loaded (\"No complete inventory found ... 0 possible copies\"), such as accounts made through Steam.",
+    ],
+  },
+  {
     version: "1.1.0",
     fixes: [
       "New Mastery Helper tabs, Market and Dojo: items you can buy as a blueprint for credits (and the Mk1 weapons), and items researched in a Clan Dojo lab.",

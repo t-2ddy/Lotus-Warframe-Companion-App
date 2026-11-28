@@ -5,6 +5,8 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-11-28
+
 ### Fixed
 - Capture: accounts whose inventory doesn't open with `SubscribedToEmails` were never found
   ("0 possible copies" at every login and mission end). Reported for an account made through
@@ -394,7 +396,8 @@ First public beta.
   network errors and an offline banner, opt-in debug logging, and signed auto-updates from
   GitHub Releases.
 
-[Unreleased]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.0.1...v1.0.2
