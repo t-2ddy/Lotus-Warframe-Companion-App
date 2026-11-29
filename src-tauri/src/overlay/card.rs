@@ -731,7 +731,9 @@ pub fn variant_unknown(data: &RivenData, card: &Card, logged: Option<&str>) -> b
 }
 
 /// Finds the card among the user's rivens (weapon + name, then the closest stat values), with
-/// the numbers worked out for the weapon it's shown with.
+/// the numbers worked out for the weapon it's shown with. The name only comes from the
+/// positives, so two rivens can share it with different curses (Cori-acricron with -Multishot
+/// and with -Puncture): an owned riven counts only when its numbers fit the card's.
 pub fn find_own(
     data: &RivenData,
     sheet: &GradeSheet,
@@ -741,13 +743,27 @@ pub fn find_own(
 ) -> Option<RivenView> {
     let want = norm(&card.title);
     let disposition = shown_disposition(data, card, logged_weapon);
-    // Matched at the riven's own rank (the card's numbers), shown at max rank.
+    // Matched at the riven's own rank (item details) or max rank (the reroll screen shows every
+    // riven at max), shown at max rank.
     let (r, _) = owned
         .iter()
-        .filter_map(|r| rivens::view_with(data, sheet, r, rivens::own_rank(r), disposition).map(|v| (r, v)))
-        .filter(|(_, v)| norm(&format!("{} {}", v.weapon, v.name)) == want)
+        .flat_map(|r| {
+            [rivens::own_rank(r), rivens::MAX_RANK]
+                .into_iter()
+                .filter_map(move |rank| rivens::view_with(data, sheet, r, rank, disposition).map(|v| (r, v)))
+        })
+        .filter(|(_, v)| norm(&format!("{} {}", v.weapon, v.name)) == want && stats_fit(v, card))
         .min_by(|(_, a), (_, b)| stat_distance(a, card).total_cmp(&stat_distance(b, card)))?;
     rivens::view_with(data, sheet, r, rivens::MAX_RANK, disposition)
+}
+
+/// Every number the card shows matches the riven's (to the card's rounding, plus a little for
+/// the shown disposition); numbers not read don't count against it.
+fn stats_fit(v: &RivenView, card: &Card) -> bool {
+    v.stats.len() == card.stats.len()
+        && v.stats.iter().zip(&card.stats).all(|(s, c)| {
+            c.value.is_nan() || stat_line(&s.text).is_some_and(|(n, _, _)| (n - c.value).abs() <= 0.15 + 0.01 * c.value.abs())
+        })
 }
 
 /// How far a riven's shown numbers are from the card's (sum of differences).
@@ -1262,6 +1278,33 @@ mod tests {
 
     fn lines(s: &str) -> Vec<String> {
         s.split(" / ").map(String::from).collect()
+    }
+
+    #[test]
+    fn own_rivens_sharing_a_name_are_told_apart_by_their_numbers() {
+        // The name comes from the positives only: two AX-52 Cori-acricrons, one with -Multishot
+        // (owned), one with -Puncture (on screen, 2026-11-28). The owned one isn't this card.
+        let data = rivens::data();
+        let sheet = GradeSheet::default();
+        let riven = |id: &str, curse: &str, roll: u64| OwnedRiven {
+            id: id.into(),
+            item_type: "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare".into(),
+            fingerprint: format!(
+                r#"{{"compat":"/Lotus/Weapons/Lasria/AK47/TC2024AK47Weapon","lvl":8,"buffs":[{{"Tag":"WeaponCritChanceMod","Value":600000000}},{{"Tag":"WeaponCorrosiveDamageMod","Value":900000000}},{{"Tag":"WeaponCritDamageMod","Value":700000000}}],"curses":[{{"Tag":"{curse}","Value":{roll}}}]}}"#
+            ),
+        };
+        let multishot = riven("m", "WeaponFireIterationsMod", 500000000);
+        let puncture = riven("p", "WeaponArmorPiercingDamageMod", 800000000);
+        let shown = rivens::view_with(&data, &sheet, &puncture, 8, None).unwrap();
+        let mut text = vec![format!("{} {}", shown.weapon, shown.name)];
+        text.extend(shown.stats.iter().map(|s| s.text.clone()));
+        let card = parse_card(&text).unwrap();
+        let other = rivens::view_with(&data, &sheet, &multishot, 8, None).unwrap();
+        assert_eq!((other.weapon.as_str(), other.name.as_str()), (shown.weapon.as_str(), shown.name.as_str()), "same title");
+
+        assert!(find_own(&data, &sheet, std::slice::from_ref(&multishot), &card, None).is_none(), "not the user's riven");
+        let found = find_own(&data, &sheet, &[multishot, puncture], &card, None).expect("the matching one is");
+        assert!(found.stats.iter().any(|s| s.tag == "WeaponArmorPiercingDamageMod"), "{:?}", found.stats);
     }
 
     #[test]

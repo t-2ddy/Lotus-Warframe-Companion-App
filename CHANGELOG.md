@@ -5,6 +5,20 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Fixed
+- Riven overlay: a riven was taken for one of yours when only its name matched. A riven's name
+  comes from its positive stats only, so two rivens can share it with different curses (AX-52
+  Cori-acricron with -Multishot and with -Puncture): the overlay showed your riven's stats and
+  "yours" for a different card. An owned riven now counts only when every number on the card
+  matches it; otherwise the card is worked out from its own numbers.
+- Riven reroll: the new roll is read 4.5 s after a cycle (was 3.5 s), as effects over the card
+  could spoil the first read. A new roll or kept riven still misread after its retries is read
+  once more, behind the scenes, 1 s later, and replaced only if that read is better.
+- Riven reroll: a kept new roll keeps the "yours" tag and the riven's rank (the inventory still
+  has the old stats until the next capture).
+- Riven reroll: when you own two rivens with the cycled riven's name, the overlay no longer
+  guesses which one is on screen.
+
 ## [1.1.1] — 2026-11-28
 
 ### Fixed

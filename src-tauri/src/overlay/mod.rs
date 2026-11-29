@@ -105,10 +105,14 @@ const INSPECT_LOOK: Duration = Duration::from_secs(3);
 const INSPECT_DELAY: Duration = Duration::from_millis(200);
 /// Reroll screen timings after its log lines: the current card is read this long after the
 /// screen opens (AlecaFrame), the new roll this long after the cycle's Yes (`SendResult(4)`; the
-/// reroll animation takes about 3.5 s, and the card is read again only if that read isn't whole),
-/// and the kept card this long after a confirm.
+/// reroll animation takes about 3.5 s, plus a second for the effects that linger over the card;
+/// the card is read again only if that read isn't whole), and the kept card this long after a
+/// confirm.
 const REROLL_OPEN_DELAY: Duration = Duration::from_millis(200);
-const REROLL_CYCLE_DELAY: Duration = Duration::from_millis(3500);
+const REROLL_CYCLE_DELAY: Duration = Duration::from_millis(4500);
+/// A new roll that still reads badly once taken is read once more, quietly, this much later
+/// (on-screen effects can cover it for a moment).
+const REROLL_REREAD_DELAY: Duration = Duration::from_secs(1);
 const REROLL_CONFIRM_DELAY: Duration = Duration::from_millis(1000);
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -303,7 +307,12 @@ impl RewardsSession {
 enum RerollStep {
     ReadingOld { attempts: u32 },
     ReadingNew { attempts: u32 },
+    /// The new roll was taken with a misread: one more read behind the scenes (the panel stays
+    /// as it is unless the second read is better).
+    RereadingNew,
     ReadingKept { attempts: u32 },
+    /// The kept riven was taken with a misread: one more read behind the scenes.
+    RereadingKept,
     /// Waiting for the log's next reroll line.
     Watching,
 }
@@ -1147,11 +1156,21 @@ impl Controller {
         let named = Card { title: title.to_string(), ..Card::empty() };
         let disposition = card::shown_disposition(data, &named, weapon.as_deref());
         let want = card::norm(title);
-        // At max rank, as the reroll screen shows it.
-        let (r, view) = own.iter().find_map(|r| {
-            let v = rivens::view_with(data, &sheet, r, rivens::MAX_RANK, disposition)?;
-            (card::norm(&format!("{} {}", v.weapon, v.name)) == want).then_some((r, v))
-        })?;
+        // At max rank, as the reroll screen shows it. The name only comes from the positives, so
+        // two of the user's rivens can share it (different curses): the log gives no numbers to
+        // tell them apart, so none is guessed.
+        let mut named_so: Vec<_> = own
+            .iter()
+            .filter_map(|r| {
+                let v = rivens::view_with(data, &sheet, r, rivens::MAX_RANK, disposition)?;
+                (card::norm(&format!("{} {}", v.weapon, v.name)) == want).then_some((r, v))
+            })
+            .collect();
+        if named_so.len() > 1 {
+            olog!("reroll: {} rivens named {title}, not guessing which", named_so.len());
+            return None;
+        }
+        let (r, view) = named_so.pop()?;
         let kind = r.item_type.rsplit('/').next().unwrap_or_default().to_string();
         let mut panel = Panel::reading("left", "Current");
         panel.status = "ready";
@@ -1226,48 +1245,55 @@ impl Controller {
                 None => (RerollStep::ReadingOld { attempts: attempts + 1 }, false),
             },
             RerollStep::ReadingNew { attempts } => {
-                // After a cycle the new roll is centred and the old one dimmed at the left (or the
-                // other way round if the player switched back): take the card that isn't the old one.
-                let is_old = |c: &Card| old.as_ref().is_some_and(|o| c.same_as(&o.card));
-                let fresh = [REROLL_CENTRE, REROLL_RIGHT, REROLL_LEFT]
-                    .into_iter()
-                    .filter_map(|r| self.read(r))
-                    .find(|c| !is_old(c));
-                match fresh {
-                    Some(card) => {
-                        let types = self.reroll_types(&card, riven_type.as_deref(), weapon.as_deref());
-                        let mut panel = self.identify(&card, &types, weapon.as_deref(), shown_rank, "right", "New roll", false);
-                        if let (Some(r), Some(v)) = (own_rank, panel.riven.as_mut()) {
-                            v.rank = r;
-                        }
+                match self.read_new_roll(old.as_ref(), riven_type.as_deref(), weapon.as_deref(), own_rank) {
+                    Some((card, panel)) => {
                         // Read straight after the cycle, the card may still be fading in: take it
-                        // once it's whole and works out (or after a few tries).
-                        if !Self::whole_read(&card, &panel) && attempts < 8 {
+                        // once it's whole and works out (or after a few tries, then once more
+                        // behind the scenes).
+                        let whole = Self::whole_read(&card, &panel);
+                        if !whole && attempts < 8 {
                             (RerollStep::ReadingNew { attempts: attempts + 1 }, false)
                         } else {
                             olog!("reroll: new {} ({})", card.title, panel.status);
                             new = Some(Found { card, panel });
-                            (RerollStep::Watching, true)
+                            (if whole { RerollStep::Watching } else { RerollStep::RereadingNew }, true)
                         }
                     }
                     None if attempts >= 20 => {
                         let panel = Panel::failed("right", "New roll", "Couldn't read the new roll");
                         new = Some(Found { card: Card::empty(), panel });
-                        (RerollStep::Watching, true)
+                        (RerollStep::RereadingNew, true)
                     }
                     None => (RerollStep::ReadingNew { attempts: attempts + 1 }, false),
                 }
             }
+            // The one quiet re-read of a misread new roll: kept only if it reads whole, or works
+            // out where the first read didn't.
+            RerollStep::RereadingNew => {
+                let better = self
+                    .read_new_roll(old.as_ref(), riven_type.as_deref(), weapon.as_deref(), own_rank)
+                    .filter(|(card, panel)| {
+                        Self::whole_read(card, panel)
+                            || (panel.status == "ready" && new.as_ref().is_none_or(|n| n.panel.status != "ready"))
+                    });
+                match better {
+                    Some((card, panel)) => {
+                        olog!("reroll: new {} re-read ({})", card.title, panel.status);
+                        new = Some(Found { card, panel });
+                        (RerollStep::Watching, true)
+                    }
+                    None => {
+                        olog!("reroll: re-read of the new roll no better, kept the first read");
+                        (RerollStep::Watching, false)
+                    }
+                }
+            }
             // After choosing between the old and new roll (the same dialog either way), the
             // centred card is the one kept: read it afresh as the current riven every time.
-            RerollStep::ReadingKept { attempts } => match self.read(REROLL_CENTRE) {
-                Some(card) => {
-                    let types = self.reroll_types(&card, riven_type.as_deref(), weapon.as_deref());
-                    let mut panel = self.identify(&card, &types, weapon.as_deref(), shown_rank, "left", "Current", false);
-                    if let (Some(r), Some(v)) = (own_rank, panel.riven.as_mut()) {
-                        v.rank = r;
-                    }
-                    if !Self::whole_read(&card, &panel) && attempts < 8 {
+            RerollStep::ReadingKept { attempts } => match self.read_kept(riven_type.as_deref(), weapon.as_deref(), own_rank) {
+                Some((card, panel)) => {
+                    let whole = Self::whole_read(&card, &panel);
+                    if !whole && attempts < 8 {
                         (RerollStep::ReadingKept { attempts: attempts + 1 }, false)
                     } else {
                         olog!("reroll: kept {} ({})", card.title, panel.status);
@@ -1276,7 +1302,7 @@ impl Controller {
                         }
                         old = Some(Found { card, panel });
                         new = None;
-                        (RerollStep::Watching, true)
+                        (if whole { RerollStep::Watching } else { RerollStep::RereadingKept }, true)
                     }
                 }
                 None if attempts >= 12 => {
@@ -1287,13 +1313,72 @@ impl Controller {
                 }
                 None => (RerollStep::ReadingKept { attempts: attempts + 1 }, false),
             },
+            // The one quiet re-read of a misread kept riven, like the new roll's.
+            RerollStep::RereadingKept => {
+                let better = self.read_kept(riven_type.as_deref(), weapon.as_deref(), own_rank).filter(|(card, panel)| {
+                    Self::whole_read(card, panel)
+                        || (panel.status == "ready" && old.as_ref().is_none_or(|o| o.panel.status != "ready"))
+                });
+                match better {
+                    Some((card, panel)) => {
+                        olog!("reroll: kept {} re-read ({})", card.title, panel.status);
+                        if let Some(v) = &panel.riven {
+                            riven_type = Some(v.item_type.rsplit('/').next().unwrap_or_default().to_string());
+                        }
+                        old = Some(Found { card, panel });
+                        (RerollStep::Watching, true)
+                    }
+                    None => {
+                        olog!("reroll: re-read of the kept riven no better, kept the first read");
+                        (RerollStep::Watching, false)
+                    }
+                }
+            }
             // Waiting on the log: a cycle, a confirm, or the screen closing (the trait-lock menu
             // covers the card without leaving the screen, so the screen itself isn't watched).
             RerollStep::Watching => (RerollStep::Watching, false),
         };
-        let wait = if matches!(next, RerollStep::Watching) { Duration::from_secs(1) } else { Duration::from_millis(250) };
+        let wait = match next {
+            RerollStep::Watching => Duration::from_secs(1),
+            RerollStep::RereadingNew | RerollStep::RereadingKept => REROLL_REREAD_DELAY,
+            _ => Duration::from_millis(250),
+        };
         self.after(wait);
         (Some(Session::Reroll { weapon, riven_type, old, new, step: next }), changed)
+    }
+
+    /// Reads the new roll on the reroll screen. After a cycle it's centred and the old one dimmed
+    /// at the left (or the other way round if the player switched back): the card that isn't the
+    /// old one, worked out at max rank and labelled with the riven's own rank.
+    fn read_new_roll(
+        &mut self,
+        old: Option<&Found>,
+        riven_type: Option<&str>,
+        weapon: Option<&str>,
+        own_rank: Option<u32>,
+    ) -> Option<(Card, Panel)> {
+        let is_old = |c: &Card| old.is_some_and(|o| c.same_as(&o.card));
+        let card = [REROLL_CENTRE, REROLL_RIGHT, REROLL_LEFT].into_iter().filter_map(|r| self.read(r)).find(|c| !is_old(c))?;
+        let types = self.reroll_types(&card, riven_type, weapon);
+        let mut panel = self.identify(&card, &types, weapon, Some(rivens::MAX_RANK), "right", "New roll", false);
+        if let (Some(r), Some(v)) = (own_rank, panel.riven.as_mut()) {
+            v.rank = r;
+        }
+        Some((card, panel))
+    }
+
+    /// Reads the centred card after a choice: the riven kept. It's the user's riven either way,
+    /// but a kept new roll no longer matches the inventory (that still has the old stats until
+    /// the next capture), so it keeps the replaced riven's "yours" and rank.
+    fn read_kept(&mut self, riven_type: Option<&str>, weapon: Option<&str>, own_rank: Option<u32>) -> Option<(Card, Panel)> {
+        let card = self.read(REROLL_CENTRE)?;
+        let types = self.reroll_types(&card, riven_type, weapon);
+        let mut panel = self.identify(&card, &types, weapon, Some(rivens::MAX_RANK), "left", "Current", false);
+        if let (Some(r), Some(v)) = (own_rank, panel.riven.as_mut()) {
+            v.rank = r;
+            panel.own = true;
+        }
+        Some((card, panel))
     }
 
     /// A reroll-screen card read in full: not mid-fade. A name that doesn't read as the weapon
