@@ -7,6 +7,14 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.1.2",
+    fixes: [
+      "Riven overlay: a riven with the same name as one of yours but a different curse is no longer shown with your riven's stats.",
+      "Riven rerolls: the new roll is read a second later, and a misread is read once more behind the scenes, so effects over the card spoil fewer reads.",
+      "Riven rerolls: the riven you keep stays marked as yours, with its rank.",
+    ],
+  },
+  {
     version: "1.1.1",
     fixes: [
       "Fixed accounts that never loaded (\"No complete inventory found ... 0 possible copies\"), such as accounts made through Steam.",

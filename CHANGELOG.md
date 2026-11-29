@@ -5,6 +5,8 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.1.2] — 2026-11-28
+
 ### Fixed
 - Riven overlay: a riven was taken for one of yours when only its name matched. A riven's name
   comes from its positive stats only, so two rivens can share it with different curses (AX-52
