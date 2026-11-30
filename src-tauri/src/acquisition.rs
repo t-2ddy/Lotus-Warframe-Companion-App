@@ -492,10 +492,8 @@ fn wiki_recipe(index: &ItemIndex, owned: &HashMap<String, i64>, entry: &Lua) -> 
 }
 
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct BlueprintRecipe {
     ingredients: Vec<BlueprintIngredient>,
-    wiki_sourced: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -532,7 +530,7 @@ fn blueprint_recipe(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &s
             })
             .collect();
         if !ingredients.is_empty() {
-            return Some(BlueprintRecipe { ingredients, wiki_sourced: false });
+            return Some(BlueprintRecipe { ingredients });
         }
     }
 
@@ -562,7 +560,7 @@ fn blueprint_recipe(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &s
             owned: part.path.map(|_| part.owned),
         })
         .collect();
-    (!ingredients.is_empty()).then_some(BlueprintRecipe { ingredients, wiki_sourced: true })
+    (!ingredients.is_empty()).then_some(BlueprintRecipe { ingredients })
 }
 
 fn market_blueprint(credits: i64) -> Source {
@@ -832,14 +830,12 @@ mod tests {
         assert_eq!((sub.credits, sub.ingredients[0].name.as_str(), sub.ingredients[0].needed, sub.ingredients[0].owned), (15000, "Ferrite", 1000, 400));
 
         let main = blueprint_recipe(&index, &wiki, &current, &format!("{wr}Blueprint")).unwrap();
-        assert!(!main.wiki_sourced);
         assert_eq!(main.ingredients.len(), 2, "the blueprint itself is omitted");
         let chassis = &main.ingredients[0];
         assert_eq!((chassis.name.as_str(), chassis.needed, chassis.owned), ("Nova Chassis", 1, Some(0)));
         assert_eq!(chassis.image.as_deref(), Some("chassis.png"));
 
         let sub = blueprint_recipe(&index, &wiki, &current, &format!("{wr}ChassisBlueprint")).unwrap();
-        assert!(sub.wiki_sourced);
         assert_eq!(sub.ingredients.len(), 1);
         let ferrite = &sub.ingredients[0];
         assert_eq!((ferrite.name.as_str(), ferrite.needed, ferrite.owned), ("Ferrite", 1000, Some(400)));

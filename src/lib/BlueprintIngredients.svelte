@@ -5,7 +5,7 @@
   import { hideOnError, imageUrl } from "$lib/format";
 
   type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
-  type Recipe = { ingredients: Ingredient[]; wikiSourced: boolean };
+  type Recipe = { ingredients: Ingredient[] };
 
   let { path, name }: { path: string; name: string } = $props();
   let open = $state(false);
@@ -58,7 +58,7 @@
       <table aria-label="Ingredients for one craft">
         <colgroup><col class="ingredient-column" /><col /></colgroup>
         <thead>
-          <tr><th scope="col">One craft</th><th scope="col">Owned / needed</th></tr>
+          <tr><th scope="col">Ingredient</th><th scope="col">Have / need</th></tr>
         </thead>
         <tbody>
           {#each recipe.ingredients as ingredient}
@@ -90,9 +90,6 @@
           {/each}
         </tbody>
       </table>
-      {#if recipe.wikiSourced}
-        <p>Recipe from the <a href="https://wiki.warframe.com/w/Module:Blueprints/data" target="_blank" rel="noreferrer">Warframe wiki</a> (CC BY-SA 3.0)</p>
-      {/if}
     {:else}
       <p role="status">This blueprint has no ingredient data</p>
     {/if}
@@ -149,8 +146,12 @@
   }
 
   th, td {
-    padding: 6px 4px;
+    padding: 4px;
     border-bottom: 1px solid var(--line);
+  }
+
+  tbody tr:last-child > * {
+    border-bottom: 0;
   }
 
   th {
@@ -161,6 +162,10 @@
   thead {
     font-size: 12px;
     color: var(--muted);
+  }
+
+  thead th:first-child {
+    padding-left: 36px;
   }
 
   th:last-child, td {
@@ -207,7 +212,4 @@
     margin: 8px 4px 0;
   }
 
-  a {
-    color: inherit;
-  }
 </style>
