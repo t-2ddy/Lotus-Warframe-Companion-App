@@ -3,14 +3,17 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Check from "@lucide/svelte/icons/check";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
   import X from "@lucide/svelte/icons/x";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
   const READINESS_LABELS = {
-    buildable: "Buildable",
-    missing: "Missing items",
-    unknown: "Unknown",
+    buildable: { label: "Ready", description: "Buildable", icon: Check },
+    missing: { label: "Short", description: "Missing items", icon: CircleAlert },
+    unknown: { label: "Unknown", description: "Unknown", icon: CircleQuestionMark },
   };
 
   type Tile = {
@@ -748,14 +751,19 @@
           <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
           <div class="meta" class:parts-meta={tab === "parts"}>
             <span>{p.kind}</span>
-            {#if status}<span class="build-status" class:buildable={readiness === "buildable"} class:short={readiness === "missing"}>{status}</span>{/if}
+            {#if status}
+              <span class="build-status" class:buildable={readiness === "buildable"} class:short={readiness === "missing"}>
+                <status.icon size={14} strokeWidth={1.75} aria-hidden="true" />
+                {status.label}
+              </span>
+            {/if}
           </div>
           {#if tab === "parts"}
             <button
               class="tile-action"
               type="button"
               title={p.name}
-              aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status}` : ""}`}
+              aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status.description}` : ""}`}
               aria-pressed={selected}
               aria-controls={selected ? "inventory-item-details" : undefined}
               onclick={(event) => openDetails(p.path, event.currentTarget)}
@@ -768,26 +776,28 @@
     </div>
     {#if selectedPart}
       <section class="item-details" id="inventory-item-details" aria-labelledby="inventory-item-name">
-        <button class="detail-close" class:back={compactDetails} type="button" bind:this={detailClose} onclick={closeDetails}
-          aria-label={compactDetails ? undefined : "Close item details"}>
-          {#if compactDetails}
-            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back to Inventory
-          {:else}
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
+        <div class="detail-content">
+          <button class="detail-close" class:back={compactDetails} type="button" bind:this={detailClose} onclick={closeDetails}
+            aria-label={compactDetails ? undefined : "Close item details"}>
+            {#if compactDetails}
+              <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back to Inventory
+            {:else}
+              <X size={16} strokeWidth={1.5} aria-hidden="true" />
+            {/if}
+          </button>
+          <header class="detail-header">
+            <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
+            <div>
+              <h2 id="inventory-item-name">{selectedPart.name}</h2>
+              <p>{selectedPart.kind}{#if selectedPart.prime} <span class="prime">Prime</span>{/if} · {selectedPart.count.toLocaleString()} owned</p>
+            </div>
+          </header>
+          {#if selectedPart.kind === "Blueprint"}
+            {#key selectedPart.path}
+              <BlueprintIngredients path={selectedPart.path} />
+            {/key}
           {/if}
-        </button>
-        <header class="detail-header">
-          <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
-          <div>
-            <h2 id="inventory-item-name">{selectedPart.name}</h2>
-            <p>{selectedPart.kind}{#if selectedPart.prime} <span class="prime">Prime</span>{/if} · {selectedPart.count.toLocaleString()} owned</p>
-          </div>
-        </header>
-        {#if selectedPart.kind === "Blueprint"}
-          {#key selectedPart.path}
-            <BlueprintIngredients path={selectedPart.path} />
-          {/key}
-        {/if}
+        </div>
       </section>
     {/if}
   </div>
@@ -1042,14 +1052,15 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, max(176px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
   }
 
-  .parts-grid .tile {
-    padding: 12px;
+  .grid.small.parts-grid .tile {
+    padding: 8px 12px 12px;
+    gap: 4px;
     text-align: left;
   }
 
   .grid.small.parts-grid .tile-image {
-    width: 80px;
-    height: 80px;
+    width: 104px;
+    height: 104px;
   }
 
   .parts-grid .amount {
@@ -1067,12 +1078,12 @@
     display: grid;
     align-items: end;
     width: 100%;
-    min-height: 40px;
+    min-height: 36px;
   }
 
   .parts-title h3 {
     font-size: 14px;
-    line-height: 20px;
+    line-height: 18px;
     overflow-wrap: anywhere;
   }
 
@@ -1106,14 +1117,6 @@
     white-space: nowrap;
   }
 
-  .build-status::before {
-    content: "";
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-
   .build-status.buildable {
     color: color-mix(in srgb, var(--good) 75%, var(--text));
   }
@@ -1130,8 +1133,11 @@
   }
 
   .item-details {
-    position: relative;
     min-width: 0;
+  }
+
+  .detail-content {
+    position: relative;
     display: grid;
     gap: 16px;
     padding: 16px;
@@ -1141,10 +1147,19 @@
   }
 
   .split .item-details {
+    align-self: stretch;
+    border-left: 1px solid var(--line);
+  }
+
+  .split .detail-content {
     position: sticky;
     top: 0;
     max-height: calc(100dvh - 120px);
+    padding: 8px 12px 16px 16px;
     overflow: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 
   .detail-header {
