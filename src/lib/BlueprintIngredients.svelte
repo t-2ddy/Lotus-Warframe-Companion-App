@@ -1,27 +1,30 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount, type Snippet } from "svelte";
-  import X from "@lucide/svelte/icons/x";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { hideOnError, imageUrl } from "$lib/format";
 
   type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
   type Recipe = { ingredients: Ingredient[]; wikiSourced: boolean };
 
-  let { path, name, artwork, onclose }: { path: string; name: string; artwork: Snippet; onclose: () => void } = $props();
-  let dialog: HTMLDialogElement;
+  let { path, name }: { path: string; name: string } = $props();
+  let open = $state(false);
   let recipe = $state<Recipe | null>(null);
   let loading = $state(true);
   let failed = $state(false);
-  const ready = $derived(recipe?.ingredients.filter(({ owned, needed }) => owned !== null && owned >= needed).length ?? 0);
 
-  onMount(() => {
-    dialog.showModal();
+  $effect(() => {
+    if (!open) return;
+
+    const blueprintPath = path;
     let latest = 0;
+    loading = true;
+    failed = false;
+
     async function load() {
       const request = ++latest;
       try {
-        const result = await invoke<Recipe | null>("get_blueprint_recipe", { path });
+        const result = await invoke<Recipe | null>("get_blueprint_recipe", { path: blueprintPath });
         if (request !== latest) return;
         recipe = result;
         failed = false;
@@ -31,40 +34,31 @@
         if (request === latest) loading = false;
       }
     }
+
     const stop = listen("inventory-updated", load);
     void load();
     return () => {
       latest++;
-      stop.then((unlisten) => unlisten());
+      void stop.then((unlisten) => unlisten());
     };
   });
 </script>
 
-<dialog bind:this={dialog} {onclose} aria-labelledby="blueprint-ingredients-title">
-  <header>
-    {@render artwork()}
-    <div class="heading">
-      <h2 id="blueprint-ingredients-title">{name}</h2>
-      {#if recipe && !failed}
-        <p>{ready} of {recipe.ingredients.length} ingredients ready for one craft</p>
-      {:else}
-        <p>Ingredients for one craft</p>
-      {/if}
-    </div>
-    <button class="close" type="button" aria-label="Close" onclick={() => dialog.close()}>
-      <X size={16} strokeWidth={1.5} aria-hidden="true" />
-    </button>
-  </header>
+<details class="blueprint-recipe" name="inventory-blueprint-recipes" bind:open>
+  <summary aria-label={`Ingredients for ${name}`}>
+    Ingredients <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+  </summary>
 
-  {#if loading}
-    <p class="message" role="status">Loading ingredients…</p>
-  {:else if failed}
-    <p class="message" role="status">Couldn't load ingredients</p>
-  {:else if recipe}
-    <div class="recipe">
-      <table>
+  {#if open}
+    {#if loading}
+      <p role="status">Loading ingredients…</p>
+    {:else if failed}
+      <p role="status">Couldn't load ingredients</p>
+    {:else if recipe}
+      <table aria-label="Ingredients for one craft">
+        <colgroup><col class="ingredient-column" /><col /></colgroup>
         <thead>
-          <tr><th scope="col">Ingredient</th><th scope="col">Owned</th><th scope="col">Needed</th><th scope="col">Status</th></tr>
+          <tr><th scope="col">One craft</th><th scope="col">Owned / needed</th></tr>
         </thead>
         <tbody>
           {#each recipe.ingredients as ingredient}
@@ -80,136 +74,101 @@
                   {ingredient.name}
                 </span>
               </th>
-              <td>{ingredient.owned?.toLocaleString() ?? "—"}</td>
-              <td>{ingredient.needed.toLocaleString()}</td>
-              <td class:missing={missing !== null && missing > 0} class="status">
-                {#if missing === null}
-                  Unknown
-                {:else if missing === 0}
-                  Ready
-                {:else}
-                  Missing {missing.toLocaleString()}
-                {/if}
+              <td>
+                {ingredient.owned?.toLocaleString() ?? "—"} / {ingredient.needed.toLocaleString()}
+                <span class="status" class:missing={missing !== null && missing > 0}>
+                  {#if missing === null}
+                    Unknown
+                  {:else if missing === 0}
+                    Ready
+                  {:else}
+                    Missing {missing.toLocaleString()}
+                  {/if}
+                </span>
               </td>
             </tr>
           {/each}
         </tbody>
       </table>
       {#if recipe.wikiSourced}
-        <p class="source">Recipe from the <a href="https://wiki.warframe.com/w/Module:Blueprints/data" target="_blank" rel="noreferrer">Warframe wiki</a> (CC BY-SA 3.0)</p>
+        <p>Recipe from the <a href="https://wiki.warframe.com/w/Module:Blueprints/data" target="_blank" rel="noreferrer">Warframe wiki</a> (CC BY-SA 3.0)</p>
       {/if}
-    </div>
-  {:else}
-    <p class="message" role="status">This blueprint has no ingredient data</p>
+    {:else}
+      <p role="status">This blueprint has no ingredient data</p>
+    {/if}
   {/if}
-</dialog>
+</details>
 
 <style>
-  dialog {
-    box-sizing: border-box;
-    width: min(600px, calc(100% - 32px));
-    max-height: calc(100% - 32px);
-    padding: 0;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
+  details {
+    align-self: stretch;
+    margin-top: auto;
+    border-top: 1px solid var(--line);
+    text-align: left;
   }
 
-  dialog::backdrop {
-    background: rgba(0, 0, 0, 0.6);
-  }
-
-  header {
+  summary {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 16px;
-    background: var(--surface-2);
-    border-bottom: 1px solid var(--line);
-  }
-
-  .heading {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  h2, p {
-    margin: 0;
-  }
-
-  h2 {
-    font-size: 20px;
-    font-weight: 600;
-    line-height: 24px;
-  }
-
-  p {
-    color: var(--muted);
-  }
-
-  .close {
-    display: grid;
-    place-items: center;
-    align-self: start;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    cursor: pointer;
-    color: var(--muted);
-    background: transparent;
-    border: 0;
+    justify-content: space-between;
+    min-height: 36px;
+    padding: 0 4px;
     border-radius: 4px;
+    color: var(--muted);
+    cursor: pointer;
+    list-style: none;
   }
 
-  .close:hover {
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary:hover, details[open] summary {
     color: var(--text);
-    background: var(--surface-hover);
   }
 
-  .close:focus-visible {
+  summary:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
-  .recipe, .message {
-    padding: 12px 16px 16px;
-  }
-
-  .recipe {
-    overflow-x: auto;
+  details[open] summary :global(svg) {
+    transform: rotate(90deg);
   }
 
   table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
 
-  th, td {
-    padding: 8px;
-    border-bottom: 1px solid var(--line);
-    text-align: right;
+  .ingredient-column {
+    width: 56%;
   }
 
-  th:first-child {
+  th, td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  th {
+    font-weight: 500;
     text-align: left;
   }
 
-  thead th {
-    color: var(--muted);
+  thead {
     font-size: 12px;
-    font-weight: 500;
+    color: var(--muted);
   }
 
-  thead th:first-child {
-    padding-left: 44px;
+  th:last-child, td {
+    text-align: right;
   }
 
-  tbody th {
-    font-weight: 500;
+  td {
+    overflow-wrap: anywhere;
   }
 
   .ingredient {
@@ -221,8 +180,8 @@
 
   .ingredient-art {
     flex: none;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
   }
 
   .ingredient-art img {
@@ -231,18 +190,21 @@
     object-fit: contain;
   }
 
-  .status {
+  p, .status {
     color: var(--muted);
-    font-size: 13px;
+    font-size: 12px;
+  }
+
+  .status {
+    display: block;
   }
 
   .status.missing {
     color: color-mix(in srgb, var(--bad) 70%, var(--text));
   }
 
-  .source {
-    margin-top: 12px;
-    font-size: 12px;
+  p {
+    margin: 8px 4px 0;
   }
 
   a {

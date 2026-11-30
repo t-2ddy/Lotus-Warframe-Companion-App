@@ -2,7 +2,6 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
@@ -192,7 +191,6 @@
   let miscType = $state("");
 
   let expanded = $state<Record<string, boolean>>({});
-  let blueprint = $state<Tile | null>(null);
 
   const load = () =>
     invoke<InventoryData>("get_inventory")
@@ -681,7 +679,7 @@
     {/each}
   </div>
 {:else}
-  <div class="grid small">
+  <div class="grid small" class:parts-grid={tab === "parts"}>
     {#each tab === "parts" ? parts : misc as p (p.path)}
       <article class="tile" title={p.name}>
         <span class="amount">×{compact(p.count)}</span>
@@ -692,27 +690,13 @@
           {#if tab === "parts" && p.prime}<span class="prime">Prime</span>{/if}
         </div>
         {#if tab === "parts" && p.kind === "Blueprint"}
-          <button class="recipe-action" type="button" aria-label={`Ingredients for ${p.name}`} onclick={() => (blueprint = p)}>
-            Ingredients <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          <BlueprintIngredients path={p.path} name={p.name} />
         {/if}
       </article>
     {:else}
       <p class="empty">Nothing matches.</p>
     {/each}
   </div>
-{/if}
-
-{#if blueprint}
-  <BlueprintIngredients path={blueprint.path} name={blueprint.name} onclose={() => (blueprint = null)}>
-    {#snippet artwork()}
-      {#if blueprint?.image || blueprint?.overlay}
-        <span class="recipe-art" aria-hidden="true">
-          {@render image(blueprint.image, "", blueprint.overlay, blueprint.underlay ?? null)}
-        </span>
-      {/if}
-    {/snippet}
-  </BlueprintIngredients>
 {/if}
 
 <style>
@@ -867,43 +851,8 @@
     border-color: var(--line-strong);
   }
 
-  .recipe-action {
-    align-self: stretch;
-    margin-top: auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 36px;
-    padding: 8px;
-    background: transparent;
-    border-color: transparent;
-    border-top-color: var(--line);
-    border-radius: 4px;
-    color: var(--muted);
-  }
-
-  .recipe-action:hover {
-    color: var(--text);
-  }
-
-  .recipe-action:focus-visible {
-    color: var(--text);
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .recipe-art {
-    display: block;
-    flex: none;
-    width: 56px;
-    height: 56px;
-  }
-
-  .recipe-art img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+  .parts-grid:has(:global(.blueprint-recipe[open])) {
+    align-items: start;
   }
 
   .amount {
