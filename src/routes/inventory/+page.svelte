@@ -1,8 +1,9 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import { onMount, tick } from "svelte";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import X from "@lucide/svelte/icons/x";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
@@ -175,8 +176,14 @@
 
   let data = $state<InventoryData | null>(null);
   let tab = $state<TabId>("parts");
-  let ingredientPath = $state<string | null>(null);
-  let tileColumns = $state(1);
+  let detailPath = $state<string | null>(null);
+  let inventoryWidth = $state(0);
+  let inventoryView: HTMLDivElement;
+  let detailClose = $state<HTMLButtonElement>();
+  let selectedTile: HTMLButtonElement | null = null;
+  let browseScroll = 0;
+  // Leave room for two 220px tiles, a 320px pane, and their gaps.
+  const compactDetails = $derived(inventoryWidth < 788);
   let search = $state("");
   let sort = $state<"name" | "amount">("name");
 
@@ -327,33 +334,35 @@
     sorted((data?.misc ?? []).filter((m) => matchesSearch(m.name) && (!miscType || m.kind === miscType))),
   );
 
-  const recipeIndex = $derived(tab === "parts"
-    ? parts.findIndex((part) => part.path === ingredientPath && part.kind === "Blueprint")
-    : -1);
-
-  const inventoryTiles = $derived.by(() => {
-    const visible = tab === "parts" ? parts : misc;
-    const entries: { kind: "tile" | "recipe"; item: Tile }[] = visible.map((item) => ({ kind: "tile", item }));
-    if (recipeIndex >= 0) {
-      const rowEnd = Math.min(visible.length, (Math.floor(recipeIndex / tileColumns) + 1) * tileColumns);
-      entries.splice(rowEnd, 0, { kind: "recipe", item: visible[recipeIndex] });
-    }
-    return entries;
-  });
+  const selectedPart = $derived(tab === "parts" ? parts.find((part) => part.path === detailPath) : undefined);
+  const showDetailsOnly = $derived(compactDetails && selectedPart !== undefined);
 
   $effect(() => {
-    if (ingredientPath !== null && recipeIndex < 0) ingredientPath = null;
+    if (detailPath !== null && !selectedPart) detailPath = null;
   });
 
-  function watchTileColumns(grid: HTMLElement) {
-    const update = () => {
-      // The WebView resolves auto-fill to one computed width per column.
-      tileColumns = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length;
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(grid);
-    update();
-    return { destroy: () => observer.disconnect() };
+  async function openDetails(path: string, tile: HTMLButtonElement) {
+    if (detailPath === path) return closeDetails();
+    if (!selectedPart) browseScroll = inventoryView.closest("main")?.scrollTop ?? 0;
+    selectedTile = tile;
+    detailPath = path;
+    await tick();
+    if (compactDetails) {
+      inventoryView.closest("main")?.scrollTo(0, 0);
+      detailClose?.focus({ preventScroll: true });
+    } else {
+      tile.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  async function closeDetails() {
+    const restoreScroll = showDetailsOnly;
+    detailPath = null;
+    await tick();
+    if (restoreScroll) inventoryView.closest("main")?.scrollTo(0, browseScroll);
+    else selectedTile?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    selectedTile?.focus({ preventScroll: true });
+    selectedTile = null;
   }
 
   const counts = $derived({ parts: parts.length, sets: sets.length, relics: relics.length, mods: mods.length, arcanes: arcanes.length, misc: misc.length });
@@ -441,6 +450,8 @@
   </span>
 {/snippet}
 
+<div bind:this={inventoryView} bind:clientWidth={inventoryWidth}>
+<div hidden={showDetailsOnly}>
 <div class="toolbar">
   <div class="tabs" role="tablist">
     {#each TABS as t}
@@ -483,6 +494,7 @@
   {:else}
     {@render select("Type", miscTypes, miscType, (v) => (miscType = v))}
   {/if}
+</div>
 </div>
 
 {#snippet sortIcon(active: boolean, desc: boolean)}
@@ -711,38 +723,60 @@
     {/each}
   </div>
 {:else}
-  <div class="grid small" use:watchTileColumns>
-    {#each inventoryTiles as { kind, item: p } (`${kind}:${p.path}`)}
-      {#if kind === "recipe"}
-        <BlueprintIngredients path={p.path} name={p.name} />
-      {:else}
-        {@const selected = tab === "parts" && p.path === ingredientPath}
-        <article class="tile" class:recipe-selected={selected} title={p.name}>
+  <div class="inventory-results" class:split={selectedPart && !compactDetails}>
+    <div class="grid small" class:parts-grid={tab === "parts"} hidden={showDetailsOnly}>
+      {#each (tab === "parts" ? parts : misc) as p (p.path)}
+        {@const selected = p.path === selectedPart?.path}
+        <article class="tile" class:detail-selected={selected} title={tab === "misc" ? p.name : undefined}>
           <span class="amount">×{compact(p.count)}</span>
           <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
           <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
           <div class="meta" class:parts-meta={tab === "parts"}>
             <span>{p.kind}{#if tab === "parts" && p.prime} <span class="prime">Prime</span>{/if}</span>
-            {#if tab === "parts" && p.kind === "Blueprint"}
-              <button
-                class="recipe-action"
-                type="button"
-                aria-label={`Ingredients for ${p.name}`}
-                aria-expanded={selected}
-                aria-controls={selected ? "inventory-blueprint-recipe" : undefined}
-                onclick={() => (ingredientPath = selected ? null : p.path)}
-              >
-                Ingredients <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            {/if}
           </div>
+          {#if tab === "parts"}
+            <button
+              class="tile-action"
+              type="button"
+              title={p.name}
+              aria-label={`${p.name}, ${p.count.toLocaleString()} owned`}
+              aria-pressed={selected}
+              aria-controls={selected ? "inventory-item-details" : undefined}
+              onclick={(event) => openDetails(p.path, event.currentTarget)}
+            ></button>
+          {/if}
         </article>
-      {/if}
-    {:else}
-      <p class="empty">Nothing matches.</p>
-    {/each}
+      {:else}
+        <p class="empty">Nothing matches.</p>
+      {/each}
+    </div>
+    {#if selectedPart}
+      <section class="item-details" id="inventory-item-details" aria-labelledby="inventory-item-name">
+        <button class="detail-close" class:back={compactDetails} type="button" bind:this={detailClose} onclick={closeDetails}
+          aria-label={compactDetails ? undefined : "Close item details"}>
+          {#if compactDetails}
+            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back to Inventory
+          {:else}
+            <X size={16} strokeWidth={1.5} aria-hidden="true" />
+          {/if}
+        </button>
+        <header class="detail-header">
+          <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
+          <div>
+            <h2 id="inventory-item-name">{selectedPart.name}</h2>
+            <p>{selectedPart.kind}{#if selectedPart.prime} <span class="prime">Prime</span>{/if} · {selectedPart.count.toLocaleString()} owned</p>
+          </div>
+        </header>
+        {#if selectedPart.kind === "Blueprint"}
+          {#key selectedPart.path}
+            <BlueprintIngredients path={selectedPart.path} />
+          {/key}
+        {/if}
+      </section>
+    {/if}
   </div>
 {/if}
+</div>
 
 <style>
   .toolbar {
@@ -896,8 +930,28 @@
     border-color: var(--line-strong);
   }
 
-  .tile.recipe-selected {
+  .tile.detail-selected {
     border-color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+  }
+
+  .tile-action {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .tile-action:hover {
+    background: transparent;
+  }
+
+  .tile-action:focus-visible, .detail-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .amount {
@@ -985,40 +1039,102 @@
     color: var(--muted);
   }
 
+  .grid.small.parts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
+  }
+
+  .grid[hidden] {
+    display: none;
+  }
+
   .parts-meta {
-    align-self: stretch;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 4px;
-    min-height: 28px;
-    margin-top: auto;
     font-size: 12px;
   }
 
-  .recipe-action {
+  .inventory-results.split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .item-details {
+    position: relative;
+    min-width: 0;
+    display: grid;
+    gap: 16px;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .split .item-details {
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 120px);
+    overflow: auto;
+  }
+
+  .detail-header {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+  }
+
+  .split .detail-header {
+    padding-right: 24px;
+  }
+
+  .detail-header .tile-image {
+    width: 64px;
+    height: 64px;
+  }
+
+  .detail-header h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-header p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .detail-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 8px;
     min-height: 28px;
-    padding: 0 4px;
-    background: transparent;
-    border-color: transparent;
+    min-width: 28px;
+    padding: 4px;
+    border: 0;
     border-radius: 4px;
+    background: transparent;
     color: var(--muted);
   }
 
-  .recipe-action:hover, .recipe-action[aria-expanded="true"] {
+  .detail-close:hover {
     color: var(--text);
+    background: var(--surface-2);
   }
 
-  .recipe-action:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .recipe-action[aria-expanded="true"] :global(svg) {
-    transform: rotate(180deg);
+  .detail-close.back {
+    position: static;
+    justify-self: start;
+    padding-inline: 8px;
+    margin-left: -8px;
   }
 
   .ranks {

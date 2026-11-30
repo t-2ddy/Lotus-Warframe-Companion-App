@@ -7,7 +7,7 @@
   type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
   type Recipe = { ingredients: Ingredient[] };
 
-  let { path, name }: { path: string; name: string } = $props();
+  let { path }: { path: string } = $props();
   let recipe = $state<Recipe | null>(null);
   let loading = $state(true);
   let failed = $state(false);
@@ -38,86 +38,59 @@
   });
 </script>
 
-<section class="blueprint-recipe" id="inventory-blueprint-recipe" aria-labelledby="inventory-blueprint-recipe-title">
-  <header>
-    <h3 id="inventory-blueprint-recipe-title">{name}</h3>
-    <p>Ingredients for one craft</p>
-  </header>
-  <div class="recipe-contents">
-    {#if loading}
-      <p role="status">Loading ingredients…</p>
-    {:else if failed}
-      <p role="status">Couldn't load ingredients</p>
-    {:else if recipe}
-      <table aria-label="Ingredients for one craft">
-        <colgroup><col class="ingredient-column" /><col /></colgroup>
-        <thead>
-          <tr><th scope="col">Ingredient</th><th scope="col">Have / need</th></tr>
-        </thead>
-        <tbody>
-          {#each recipe.ingredients as ingredient}
-            {@const missing = ingredient.owned === null ? null : Math.max(0, ingredient.needed - ingredient.owned)}
-            <tr>
-              <th scope="row">
-                <span class="ingredient">
-                  <span class="ingredient-art">
-                    {#if ingredient.image}
-                      <img src={imageUrl(ingredient.image)} alt="" loading="lazy" decoding="async" onerror={hideOnError} />
-                    {/if}
-                  </span>
-                  {ingredient.name}
-                </span>
-              </th>
-              <td>
-                {ingredient.owned?.toLocaleString() ?? "—"} / {ingredient.needed.toLocaleString()}
-                <span class="status" class:missing={missing !== null && missing > 0}>
-                  {#if missing === null}
-                    Unknown
-                  {:else if missing === 0}
-                    Ready
-                  {:else}
-                    Missing {missing.toLocaleString()}
+<section class="blueprint-recipe" aria-labelledby="inventory-ingredients-title">
+  <h3 id="inventory-ingredients-title">Ingredients</h3>
+  {#if loading}
+    <p role="status">Loading ingredients…</p>
+  {:else if failed}
+    <p role="status">Couldn't load ingredients</p>
+  {:else if recipe}
+    <table aria-label="Ingredients for one craft">
+      <colgroup><col class="ingredient-column" /><col /></colgroup>
+      <thead>
+        <tr><th scope="col">Per craft</th><th scope="col">Owned / Required</th></tr>
+      </thead>
+      <tbody>
+        {#each recipe.ingredients as ingredient}
+          {@const missing = ingredient.owned === null ? null : Math.max(0, ingredient.needed - ingredient.owned)}
+          <tr>
+            <th scope="row">
+              <span class="ingredient">
+                <span class="ingredient-art">
+                  {#if ingredient.image}
+                    <img src={imageUrl(ingredient.image)} alt="" decoding="async" onerror={hideOnError} />
                   {/if}
                 </span>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {:else}
-      <p role="status">This blueprint has no ingredient data</p>
-    {/if}
-  </div>
+                {ingredient.name}
+              </span>
+            </th>
+            <td>
+              {ingredient.owned?.toLocaleString() ?? "—"} / {ingredient.needed.toLocaleString()}
+              {#if missing === null}
+                <span class="status">Ownership unknown</span>
+              {:else if missing > 0}
+                <span class="status missing">{missing.toLocaleString()} short</span>
+              {/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {:else}
+    <p role="status">This blueprint has no ingredient data</p>
+  {/if}
 </section>
 
 <style>
   .blueprint-recipe {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: 16px;
-    padding: 16px;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
   }
 
   h3 {
-    margin: 0;
-    font-size: 16px;
+    margin: 0 0 8px;
+    font-size: 14px;
     font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  header p {
-    margin-top: 4px;
-  }
-
-  @media (max-width: 900px) {
-    .blueprint-recipe {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
-    }
   }
 
   table {
@@ -129,11 +102,11 @@
   }
 
   .ingredient-column {
-    width: 56%;
+    width: 60%;
   }
 
   th, td {
-    padding: 6px 8px;
+    padding: 8px 0;
     border-bottom: 1px solid var(--line);
   }
 
@@ -151,15 +124,12 @@
     color: var(--muted);
   }
 
-  thead th:first-child {
-    padding-left: 40px;
-  }
-
-  th:last-child, td {
+  thead th:last-child, td {
     text-align: right;
   }
 
   td {
+    padding-left: 8px;
     overflow-wrap: anywhere;
   }
 
