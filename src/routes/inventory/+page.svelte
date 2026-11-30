@@ -7,6 +7,12 @@
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
+  const READINESS_LABELS = {
+    buildable: "Buildable",
+    missing: "Missing items",
+    unknown: "Unknown",
+  };
+
   type Tile = {
     path: string;
     name: string;
@@ -17,6 +23,7 @@
     count: number;
     kind: string;
     prime: boolean;
+    readiness?: keyof typeof READINESS_LABELS;
     builds: "warframe" | "weapon" | "companion" | "other";
   };
 
@@ -182,8 +189,8 @@
   let detailClose = $state<HTMLButtonElement>();
   let selectedTile: HTMLButtonElement | null = null;
   let browseScroll = 0;
-  // Leave room for two 220px tiles, a 320px pane, and their gaps.
-  const compactDetails = $derived(inventoryWidth < 788);
+  // Leave room for two 176px tiles, a 320px pane, and their gaps.
+  const compactDetails = $derived(inventoryWidth < 700);
   let search = $state("");
   let sort = $state<"name" | "amount">("name");
 
@@ -202,10 +209,16 @@
 
   let expanded = $state<Record<string, boolean>>({});
 
-  const load = () =>
-    invoke<InventoryData>("get_inventory")
-      .then((d) => (data = d))
-      .catch(() => {});
+  let inventoryRequest = 0;
+  async function load() {
+    const request = ++inventoryRequest;
+    try {
+      const inventory = await invoke<InventoryData>("get_inventory");
+      if (request === inventoryRequest) data = inventory;
+    } catch {
+      // Keep the last inventory if a refresh fails.
+    }
+  }
 
   onMount(() => {
     load();
@@ -727,19 +740,22 @@
     <div class="grid small" class:parts-grid={tab === "parts"} hidden={showDetailsOnly}>
       {#each (tab === "parts" ? parts : misc) as p (p.path)}
         {@const selected = p.path === selectedPart?.path}
+        {@const readiness = tab === "parts" && p.kind === "Blueprint" ? p.readiness ?? "unknown" : null}
+        {@const status = readiness ? READINESS_LABELS[readiness] : null}
         <article class="tile" class:detail-selected={selected} title={tab === "misc" ? p.name : undefined}>
           <span class="amount">×{compact(p.count)}</span>
           <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
           <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
           <div class="meta" class:parts-meta={tab === "parts"}>
-            <span>{p.kind}{#if tab === "parts" && p.prime} <span class="prime">Prime</span>{/if}</span>
+            <span>{p.kind}</span>
+            {#if status}<span class="build-status" class:buildable={readiness === "buildable"} class:short={readiness === "missing"}>{status}</span>{/if}
           </div>
           {#if tab === "parts"}
             <button
               class="tile-action"
               type="button"
               title={p.name}
-              aria-label={`${p.name}, ${p.count.toLocaleString()} owned`}
+              aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status}` : ""}`}
               aria-pressed={selected}
               aria-controls={selected ? "inventory-item-details" : undefined}
               onclick={(event) => openDetails(p.path, event.currentTarget)}
@@ -1022,12 +1038,42 @@
     overflow: hidden;
   }
 
+  .grid.small.parts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(176px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
+  }
+
+  .parts-grid .tile {
+    padding: 12px;
+    text-align: left;
+  }
+
+  .grid.small.parts-grid .tile-image {
+    width: 80px;
+    height: 80px;
+  }
+
+  .parts-grid .amount {
+    top: 12px;
+    right: 12px;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
   .parts-title {
     display: grid;
-    align-items: center;
+    align-items: end;
     width: 100%;
-    min-height: 2.6em;
-    font-size: 18px;
+    min-height: 40px;
+  }
+
+  .parts-title h3 {
+    font-size: 14px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
   }
 
   .meta {
@@ -1039,16 +1085,41 @@
     color: var(--muted);
   }
 
-  .grid.small.parts-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
-  }
-
   .grid[hidden] {
     display: none;
   }
 
   .parts-meta {
+    align-self: stretch;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 4px;
     font-size: 12px;
+    line-height: 16px;
+  }
+
+  .build-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .build-status::before {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .build-status.buildable {
+    color: color-mix(in srgb, var(--good) 75%, var(--text));
+  }
+
+  .build-status.short {
+    color: color-mix(in srgb, var(--bad) 70%, var(--text));
   }
 
   .inventory-results.split {

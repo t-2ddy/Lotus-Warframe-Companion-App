@@ -57,7 +57,9 @@
             <th scope="row">
               <span class="ingredient">
                 <span class="ingredient-art">
-                  {#if ingredient.image}
+                  {#if ingredient.name === "Credits"}
+                    <img src="/icons/credits.png" alt="" />
+                  {:else if ingredient.image}
                     <img src={imageUrl(ingredient.image)} alt="" decoding="async" onerror={hideOnError} />
                   {/if}
                 </span>

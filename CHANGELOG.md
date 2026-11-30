@@ -6,8 +6,8 @@ it's 0.x, anything may still change.
 ## [Unreleased]
 
 ### Added
-- Inventory: open an owned blueprint's ingredients to see how many of each you have and how
-  many more you need for one craft.
+- Inventory: see which owned blueprints are buildable. Open a blueprint to see the ingredients
+  for one craft, including what you own and what's missing.
 
 ## [1.1.2] — 2026-11-28
 
