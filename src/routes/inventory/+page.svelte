@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
   type Tile = {
@@ -190,6 +191,7 @@
   let miscType = $state("");
 
   let expanded = $state<Record<string, boolean>>({});
+  let blueprint = $state<Tile | null>(null);
 
   const load = () =>
     invoke<InventoryData>("get_inventory")
@@ -688,11 +690,18 @@
           <span>{p.kind}</span>
           {#if tab === "parts" && p.prime}<span class="prime">Prime</span>{/if}
         </div>
+        {#if tab === "parts" && p.kind === "Blueprint"}
+          <button aria-label={`Ingredients for ${p.name}`} onclick={() => (blueprint = p)}>Ingredients</button>
+        {/if}
       </article>
     {:else}
       <p class="empty">Nothing matches.</p>
     {/each}
   </div>
+{/if}
+
+{#if blueprint}
+  <BlueprintIngredients path={blueprint.path} name={blueprint.name} onclose={() => (blueprint = null)} />
 {/if}
 
 <style>
