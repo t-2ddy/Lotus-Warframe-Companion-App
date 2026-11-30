@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
@@ -174,6 +175,8 @@
 
   let data = $state<InventoryData | null>(null);
   let tab = $state<TabId>("parts");
+  let ingredientPath = $state<string | null>(null);
+  let tileColumns = $state(1);
   let search = $state("");
   let sort = $state<"name" | "amount">("name");
 
@@ -323,6 +326,35 @@
   const misc = $derived(
     sorted((data?.misc ?? []).filter((m) => matchesSearch(m.name) && (!miscType || m.kind === miscType))),
   );
+
+  const recipeIndex = $derived(tab === "parts"
+    ? parts.findIndex((part) => part.path === ingredientPath && part.kind === "Blueprint")
+    : -1);
+
+  const inventoryTiles = $derived.by(() => {
+    const visible = tab === "parts" ? parts : misc;
+    const entries: { kind: "tile" | "recipe"; item: Tile }[] = visible.map((item) => ({ kind: "tile", item }));
+    if (recipeIndex >= 0) {
+      const rowEnd = Math.min(visible.length, (Math.floor(recipeIndex / tileColumns) + 1) * tileColumns);
+      entries.splice(rowEnd, 0, { kind: "recipe", item: visible[recipeIndex] });
+    }
+    return entries;
+  });
+
+  $effect(() => {
+    if (ingredientPath !== null && recipeIndex < 0) ingredientPath = null;
+  });
+
+  function watchTileColumns(grid: HTMLElement) {
+    const update = () => {
+      // The WebView resolves auto-fill to one computed width per column.
+      tileColumns = getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length;
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(grid);
+    update();
+    return { destroy: () => observer.disconnect() };
+  }
 
   const counts = $derived({ parts: parts.length, sets: sets.length, relics: relics.length, mods: mods.length, arcanes: arcanes.length, misc: misc.length });
 
@@ -679,20 +711,33 @@
     {/each}
   </div>
 {:else}
-  <div class="grid small" class:parts-grid={tab === "parts"}>
-    {#each tab === "parts" ? parts : misc as p (p.path)}
-      <article class="tile" title={p.name}>
-        <span class="amount">×{compact(p.count)}</span>
-        <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
-        <h3>{p.name}</h3>
-        <div class="meta">
-          <span>{p.kind}</span>
-          {#if tab === "parts" && p.prime}<span class="prime">Prime</span>{/if}
-        </div>
-        {#if tab === "parts" && p.kind === "Blueprint"}
-          <BlueprintIngredients path={p.path} name={p.name} />
-        {/if}
-      </article>
+  <div class="grid small" use:watchTileColumns>
+    {#each inventoryTiles as { kind, item: p } (`${kind}:${p.path}`)}
+      {#if kind === "recipe"}
+        <BlueprintIngredients path={p.path} name={p.name} />
+      {:else}
+        {@const selected = tab === "parts" && p.path === ingredientPath}
+        <article class="tile" class:recipe-selected={selected} title={p.name}>
+          <span class="amount">×{compact(p.count)}</span>
+          <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
+          <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
+          <div class="meta" class:parts-meta={tab === "parts"}>
+            <span>{p.kind}{#if tab === "parts" && p.prime} <span class="prime">Prime</span>{/if}</span>
+            {#if tab === "parts" && p.kind === "Blueprint"}
+              <button
+                class="recipe-action"
+                type="button"
+                aria-label={`Ingredients for ${p.name}`}
+                aria-expanded={selected}
+                aria-controls={selected ? "inventory-blueprint-recipe" : undefined}
+                onclick={() => (ingredientPath = selected ? null : p.path)}
+              >
+                Ingredients <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            {/if}
+          </div>
+        </article>
+      {/if}
     {:else}
       <p class="empty">Nothing matches.</p>
     {/each}
@@ -851,8 +896,8 @@
     border-color: var(--line-strong);
   }
 
-  .parts-grid:has(:global(.blueprint-recipe[open])) {
-    align-items: start;
+  .tile.recipe-selected {
+    border-color: var(--accent);
   }
 
   .amount {
@@ -923,6 +968,14 @@
     overflow: hidden;
   }
 
+  .parts-title {
+    display: grid;
+    align-items: center;
+    width: 100%;
+    min-height: 2.6em;
+    font-size: 18px;
+  }
+
   .meta {
     display: flex;
     flex-wrap: wrap;
@@ -930,6 +983,42 @@
     gap: 4px 10px;
     font-size: 14px;
     color: var(--muted);
+  }
+
+  .parts-meta {
+    align-self: stretch;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-height: 28px;
+    margin-top: auto;
+    font-size: 12px;
+  }
+
+  .recipe-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 4px;
+    background: transparent;
+    border-color: transparent;
+    border-radius: 4px;
+    color: var(--muted);
+  }
+
+  .recipe-action:hover, .recipe-action[aria-expanded="true"] {
+    color: var(--text);
+  }
+
+  .recipe-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .recipe-action[aria-expanded="true"] :global(svg) {
+    transform: rotate(180deg);
   }
 
   .ranks {

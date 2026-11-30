@@ -1,30 +1,24 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import { onMount } from "svelte";
   import { hideOnError, imageUrl } from "$lib/format";
 
   type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
   type Recipe = { ingredients: Ingredient[] };
 
   let { path, name }: { path: string; name: string } = $props();
-  let open = $state(false);
   let recipe = $state<Recipe | null>(null);
   let loading = $state(true);
   let failed = $state(false);
 
-  $effect(() => {
-    if (!open) return;
-
-    const blueprintPath = path;
+  onMount(() => {
     let latest = 0;
-    loading = true;
-    failed = false;
 
     async function load() {
       const request = ++latest;
       try {
-        const result = await invoke<Recipe | null>("get_blueprint_recipe", { path: blueprintPath });
+        const result = await invoke<Recipe | null>("get_blueprint_recipe", { path });
         if (request !== latest) return;
         recipe = result;
         failed = false;
@@ -44,12 +38,12 @@
   });
 </script>
 
-<details class="blueprint-recipe" name="inventory-blueprint-recipes" bind:open>
-  <summary aria-label={`Ingredients for ${name}`}>
-    Ingredients <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-  </summary>
-
-  {#if open}
+<section class="blueprint-recipe" id="inventory-blueprint-recipe" aria-labelledby="inventory-blueprint-recipe-title">
+  <header>
+    <h3 id="inventory-blueprint-recipe-title">{name}</h3>
+    <p>Ingredients for one craft</p>
+  </header>
+  <div class="recipe-contents">
     {#if loading}
       <p role="status">Loading ingredients…</p>
     {:else if failed}
@@ -93,44 +87,37 @@
     {:else}
       <p role="status">This blueprint has no ingredient data</p>
     {/if}
-  {/if}
-</details>
+  </div>
+</section>
 
 <style>
-  details {
-    align-self: stretch;
-    margin-top: auto;
-    border-top: 1px solid var(--line);
-    text-align: left;
+  .blueprint-recipe {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 16px;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
   }
 
-  summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 36px;
-    padding: 0 4px;
-    border-radius: 4px;
-    color: var(--muted);
-    cursor: pointer;
-    list-style: none;
+  h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
-  summary::-webkit-details-marker {
-    display: none;
+  header p {
+    margin-top: 4px;
   }
 
-  summary:hover, details[open] summary {
-    color: var(--text);
-  }
-
-  summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  details[open] summary :global(svg) {
-    transform: rotate(90deg);
+  @media (max-width: 900px) {
+    .blueprint-recipe {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
   }
 
   table {
@@ -146,7 +133,7 @@
   }
 
   th, td {
-    padding: 4px;
+    padding: 6px 8px;
     border-bottom: 1px solid var(--line);
   }
 
@@ -165,7 +152,7 @@
   }
 
   thead th:first-child {
-    padding-left: 36px;
+    padding-left: 40px;
   }
 
   th:last-child, td {
@@ -209,7 +196,6 @@
   }
 
   p {
-    margin: 8px 4px 0;
+    margin: 0;
   }
-
 </style>
