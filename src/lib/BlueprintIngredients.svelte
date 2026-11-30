@@ -1,16 +1,19 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+  import X from "@lucide/svelte/icons/x";
+  import { hideOnError, imageUrl } from "$lib/format";
 
-  type Ingredient = { name: string; needed: number; owned: number | null };
+  type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
   type Recipe = { ingredients: Ingredient[]; wikiSourced: boolean };
 
-  let { path, name, onclose }: { path: string; name: string; onclose: () => void } = $props();
+  let { path, name, artwork, onclose }: { path: string; name: string; artwork: Snippet; onclose: () => void } = $props();
   let dialog: HTMLDialogElement;
   let recipe = $state<Recipe | null>(null);
   let loading = $state(true);
   let failed = $state(false);
+  const ready = $derived(recipe?.ingredients.filter(({ owned, needed }) => owned !== null && owned >= needed).length ?? 0);
 
   onMount(() => {
     dialog.showModal();
@@ -39,59 +42,78 @@
 
 <dialog bind:this={dialog} {onclose} aria-labelledby="blueprint-ingredients-title">
   <header>
-    <div>
+    {@render artwork()}
+    <div class="heading">
       <h2 id="blueprint-ingredients-title">{name}</h2>
-      <p>Ingredients for one craft</p>
+      {#if recipe && !failed}
+        <p>{ready} of {recipe.ingredients.length} ingredients ready for one craft</p>
+      {:else}
+        <p>Ingredients for one craft</p>
+      {/if}
     </div>
-    <button type="button" onclick={() => dialog.close()}>Close</button>
+    <button class="close" type="button" aria-label="Close" onclick={() => dialog.close()}>
+      <X size={16} strokeWidth={1.5} aria-hidden="true" />
+    </button>
   </header>
 
   {#if loading}
-    <p role="status">Loading ingredients…</p>
+    <p class="message" role="status">Loading ingredients…</p>
   {:else if failed}
-    <p role="status">Couldn't load the ingredients.</p>
+    <p class="message" role="status">Couldn't load ingredients</p>
   {:else if recipe}
-    <table>
-      <thead>
-        <tr><th scope="col">Ingredient</th><th scope="col">Owned</th><th scope="col">Needed</th><th scope="col">Status</th></tr>
-      </thead>
-      <tbody>
-        {#each recipe.ingredients as ingredient}
-          <tr>
-            <th scope="row">{ingredient.name}</th>
-            <td>{ingredient.owned?.toLocaleString() ?? "—"}</td>
-            <td>{ingredient.needed.toLocaleString()}</td>
-            <td class:have={ingredient.owned !== null && ingredient.owned >= ingredient.needed}>
-              {#if ingredient.owned === null}
-                Unknown
-              {:else if ingredient.owned >= ingredient.needed}
-                Have enough
-              {:else}
-                Missing {(ingredient.needed - ingredient.owned).toLocaleString()}
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-    {#if recipe.wikiSourced}
-      <p class="source">Recipe data from the <a href="https://wiki.warframe.com/w/Module:Blueprints/data" target="_blank" rel="noreferrer">Warframe wiki</a> (CC BY-SA 3.0).</p>
-    {/if}
+    <div class="recipe">
+      <table>
+        <thead>
+          <tr><th scope="col">Ingredient</th><th scope="col">Owned</th><th scope="col">Needed</th><th scope="col">Status</th></tr>
+        </thead>
+        <tbody>
+          {#each recipe.ingredients as ingredient}
+            {@const missing = ingredient.owned === null ? null : Math.max(0, ingredient.needed - ingredient.owned)}
+            <tr>
+              <th scope="row">
+                <span class="ingredient">
+                  <span class="ingredient-art">
+                    {#if ingredient.image}
+                      <img src={imageUrl(ingredient.image)} alt="" loading="lazy" decoding="async" onerror={hideOnError} />
+                    {/if}
+                  </span>
+                  {ingredient.name}
+                </span>
+              </th>
+              <td>{ingredient.owned?.toLocaleString() ?? "—"}</td>
+              <td>{ingredient.needed.toLocaleString()}</td>
+              <td class:missing={missing !== null && missing > 0} class="status">
+                {#if missing === null}
+                  Unknown
+                {:else if missing === 0}
+                  Ready
+                {:else}
+                  Missing {missing.toLocaleString()}
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      {#if recipe.wikiSourced}
+        <p class="source">Recipe from the <a href="https://wiki.warframe.com/w/Module:Blueprints/data" target="_blank" rel="noreferrer">Warframe wiki</a> (CC BY-SA 3.0)</p>
+      {/if}
+    </div>
   {:else}
-    <p role="status">No ingredient data available for this blueprint.</p>
+    <p class="message" role="status">This blueprint has no ingredient data</p>
   {/if}
 </dialog>
 
 <style>
   dialog {
-    width: min(560px, calc(100% - 48px));
-    max-height: calc(100% - 48px);
-    padding: 18px 20px;
+    box-sizing: border-box;
+    width: min(600px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    padding: 0;
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
+    border-radius: 12px;
   }
 
   dialog::backdrop {
@@ -100,32 +122,64 @@
 
   header {
     display: flex;
-    align-items: start;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 16px;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .heading {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   h2, p {
     margin: 0;
   }
 
+  h2 {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+
   p {
     color: var(--muted);
   }
 
-  button {
+  .close {
+    display: grid;
+    place-items: center;
+    align-self: start;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     cursor: pointer;
-    font: inherit;
-    color: inherit;
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-    padding: 6px 12px;
+    color: var(--muted);
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
   }
 
-  button:hover {
+  .close:hover {
+    color: var(--text);
     background: var(--surface-hover);
+  }
+
+  .close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .recipe, .message {
+    padding: 12px 16px 16px;
+  }
+
+  .recipe {
+    overflow-x: auto;
   }
 
   table {
@@ -146,10 +200,44 @@
 
   thead th {
     color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
   }
 
-  td.have {
-    color: var(--good);
+  thead th:first-child {
+    padding-left: 44px;
+  }
+
+  tbody th {
+    font-weight: 500;
+  }
+
+  .ingredient {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .ingredient-art {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+
+  .ingredient-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .status {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .status.missing {
+    color: color-mix(in srgb, var(--bad) 70%, var(--text));
   }
 
   .source {

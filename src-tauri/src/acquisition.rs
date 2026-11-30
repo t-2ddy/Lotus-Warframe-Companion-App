@@ -501,6 +501,7 @@ pub struct BlueprintRecipe {
 #[derive(Debug, Serialize)]
 pub struct BlueprintIngredient {
     name: String,
+    image: Option<String>,
     needed: i64,
     owned: Option<i64>,
 }
@@ -525,6 +526,7 @@ fn blueprint_recipe(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &s
             .filter(|part| part.path != path)
             .map(|part| BlueprintIngredient {
                 name: index.display_name(&part.path),
+                image: index.get(&part.path).and_then(|item| item.image.clone()),
                 needed: i64::from(part.count),
                 owned: Some(owned.get(&part.path).copied().unwrap_or(0)),
             })
@@ -555,6 +557,7 @@ fn blueprint_recipe(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &s
         .into_iter()
         .map(|part| BlueprintIngredient {
             name: part.name,
+            image: part.image,
             needed: part.needed,
             owned: part.path.map(|_| part.owned),
         })
@@ -798,13 +801,13 @@ mod tests {
                 "Components".into(),
                 format!(
                     r#"[{{"uniqueName":"{wr}Blueprint","name":"Blueprint"}},
-                    {{"uniqueName":"{wr}ChassisComponent","name":"Chassis","drops":[{{"location":"Europa/Naamah (Assassination)","chance":38.72}}]}}]"#
+                    {{"uniqueName":"{wr}ChassisComponent","name":"Chassis","imageName":"chassis.png","drops":[{{"location":"Europa/Naamah (Assassination)","chance":38.72}}]}}]"#
                 )
                 .into_bytes(),
             ),
             (
                 "Resources".into(),
-                br#"[{"uniqueName":"/Lotus/Types/Items/MiscItems/OrokinCell","name":"Orokin Cell"},{"uniqueName":"/Ferrite","name":"Ferrite"}]"#.to_vec(),
+                br#"[{"uniqueName":"/Lotus/Types/Items/MiscItems/OrokinCell","name":"Orokin Cell"},{"uniqueName":"/Ferrite","name":"Ferrite","imageName":"ferrite.png"}]"#.to_vec(),
             ),
         ]);
         let wiki = WikiData::parse(
@@ -833,12 +836,14 @@ mod tests {
         assert_eq!(main.ingredients.len(), 2, "the blueprint itself is omitted");
         let chassis = &main.ingredients[0];
         assert_eq!((chassis.name.as_str(), chassis.needed, chassis.owned), ("Nova Chassis", 1, Some(0)));
+        assert_eq!(chassis.image.as_deref(), Some("chassis.png"));
 
         let sub = blueprint_recipe(&index, &wiki, &current, &format!("{wr}ChassisBlueprint")).unwrap();
         assert!(sub.wiki_sourced);
         assert_eq!(sub.ingredients.len(), 1);
         let ferrite = &sub.ingredients[0];
         assert_eq!((ferrite.name.as_str(), ferrite.needed, ferrite.owned), ("Ferrite", 1000, Some(400)));
+        assert_eq!(ferrite.image.as_deref(), Some("ferrite.png"));
     }
 
     #[test]
