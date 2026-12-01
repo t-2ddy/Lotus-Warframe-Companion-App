@@ -5,6 +5,8 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-11-30
+
 ### Added
 - Daily checklist: see remaining Focus and Syndicate Standing from your last inventory capture.
 - Mastery Helper: track a Prime part, rank your relics by their drop chance,
@@ -13,6 +15,20 @@ it's 0.x, anything may still change.
 - Home: see the current Circuit rewards alongside your collection and plan your weekly picks.
 - Inventory: see which owned blueprints are buildable. Open a blueprint to see the ingredients
   for one craft, including what you own and what's missing.
+
+### Changed
+- Riven reroll: the new roll is read 4 s after a cycle (was 4.5 s). A misread is still read once
+  more, behind the scenes, 1 s later.
+- Overlay windows get only the permissions they use, and the desktop app has a content security
+  policy.
+
+### Fixed
+- Capture: an inventory is stored in full or not at all, and is filed under the account that's
+  logged in; a capture that can't be stored is reported as failed.
+- Inventory: when data can't load, views show a retry and keep the last data instead of going
+  blank.
+- Market prices: a price that fails is retried later on its own, without holding up the queue.
+- Blueprint recipes are worked out from the full item catalog and respect mastery rank locks.
 
 ## [1.1.2] — 2026-11-28
 

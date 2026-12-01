@@ -7,6 +7,17 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.2.0",
+    fixes: [
+      "Home: see your remaining daily Focus and Syndicate Standing, and plan your weekly Circuit picks.",
+      "Inventory: open a blueprint to see its ingredients and what you're missing, and save Build Plans with one shared shopping list.",
+      "Mastery Helper: track Prime parts, see which of your relics drop them, and find live Void Fissures for them.",
+      "Inventory and its tabs show a retry button and keep the last data when loading fails, instead of going blank.",
+      "Market prices that fail to load are retried later without holding up the rest.",
+      "Riven rerolls: the new roll is read half a second sooner.",
+    ],
+  },
+  {
     version: "1.1.2",
     fixes: [
       "Riven overlay: a riven with the same name as one of yours but a different curse is no longer shown with your riven's stats.",
