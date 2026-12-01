@@ -531,6 +531,7 @@
           </button>
         {/each}
       </div>
+      <a class="prime-targets-link" href="/mastery/prime-targets">Prime Targets</a>
     </div>
 
     {#if mode === "platinum"}
@@ -899,6 +900,13 @@
 {/if}
 
 <style>
+  .prime-targets-link {
+    flex: none;
+    color: var(--accent);
+    font-size: 13px;
+    padding: 8px 4px;
+  }
+
   .muted {
     color: var(--muted);
   }

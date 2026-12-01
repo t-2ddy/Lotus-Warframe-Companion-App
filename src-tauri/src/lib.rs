@@ -10,6 +10,7 @@ mod images;
 pub mod inventory_view;
 pub mod market;
 pub mod mastery;
+mod prime_targets;
 mod net;
 mod overlay;
 mod overview;
@@ -94,6 +95,7 @@ pub fn run() {
             market::item_names,
             ducanator::get_ducanator,
             mastery::get_mastery,
+            prime_targets::get_prime_targets,
             arbitration::get_arbitrations,
             worldstate::get_fissures,
             circuit::get_circuit,
