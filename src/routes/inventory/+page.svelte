@@ -1,5 +1,4 @@
 <script lang="ts">
-  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
@@ -192,24 +191,10 @@
 
   let expanded = $state<Record<string, boolean>>({});
 
-  let loadFailed = $state(false);
-  let loading = $state(true);
-  let request = 0;
-
-  async function load() {
-    const id = ++request;
-    loading = true;
-    try {
-      const result = await invoke<InventoryData>("get_inventory");
-      if (id !== request) return;
-      data = result;
-      loadFailed = false;
-    } catch {
-      if (id === request) loadFailed = true;
-    } finally {
-      if (id === request) loading = false;
-    }
-  }
+  const load = () =>
+    invoke<InventoryData>("get_inventory")
+      .then((d) => (data = d))
+      .catch(() => {});
 
   onMount(() => {
     load();
@@ -486,11 +471,8 @@
   {/if}
 {/snippet}
 
-{#if loadFailed}
-  <DataLoadNotice label="inventory" stale={data !== null} {loading} retry={load} />
-{/if}
 {#if !data}
-  {#if !loadFailed}<p class="muted" role="status">Loading inventory…</p>{/if}
+  <p class="empty">Loading…</p>
 {:else if tab === "sets"}
   <table class="relics sets">
     <thead>

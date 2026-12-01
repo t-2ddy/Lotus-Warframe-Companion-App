@@ -423,7 +423,7 @@ fn mod_tiles(index: &ItemIndex, acc: HashMap<String, ModAcc>) -> Vec<ModTile> {
 pub fn get_inventory(shared: State<'_, Arc<Shared>>) -> Result<InventoryData, String> {
     let index = shared.items.read().unwrap().clone();
     let guard = shared.store.lock().unwrap();
-    let store = guard.as_ref().ok_or("Inventory database is unavailable")?;
+    let Some(store) = guard.as_ref() else { return Ok(InventoryData::default()) };
     let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
         return Ok(InventoryData::default());
     };
