@@ -5,6 +5,10 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Added
+- Mastery Helper: track a Prime part, rank your relics by their drop chance,
+  and see compatible live Void Fissures.
+
 ## [1.1.2] — 2026-11-28
 
 ### Fixed
