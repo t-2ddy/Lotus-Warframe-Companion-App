@@ -67,7 +67,7 @@
   // scroll position: start each page at the top.
   let contentEl = $state<HTMLElement | null>(null);
   afterNavigate(({ from, to }) => {
-    if (contentEl && from?.url.pathname !== to?.url.pathname) contentEl.scrollTop = 0;
+    if (contentEl && from?.url?.pathname !== to?.url?.pathname) contentEl.scrollTop = 0;
   });
 
   const status = $derived(pipeline.status);

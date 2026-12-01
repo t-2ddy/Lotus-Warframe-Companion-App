@@ -5,6 +5,9 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Added
+- Home: see the current Circuit rewards alongside your collection and plan your weekly picks.
+
 ## [1.1.2] — 2026-11-28
 
 ### Fixed

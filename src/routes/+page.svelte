@@ -6,6 +6,7 @@
   import { dateTime } from "$lib/format";
   import Fissures from "$lib/Fissures.svelte";
   import CurrencyCharts from "$lib/CurrencyCharts.svelte";
+  import Circuit from "$lib/Circuit.svelte";
   import Checklist from "$lib/Checklist.svelte";
 
   type Overview = {
@@ -222,6 +223,7 @@
     </header>
   {/if}
 
+  <Circuit />
   <Checklist />
 
   <div class="boards">
