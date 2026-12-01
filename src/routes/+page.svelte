@@ -223,8 +223,8 @@
     </header>
   {/if}
 
-  <Circuit />
   <Checklist />
+  <Circuit />
 
   <div class="boards">
   <div class="boards-row">

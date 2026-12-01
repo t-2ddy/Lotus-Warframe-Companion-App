@@ -115,9 +115,10 @@
 
   {#if active}
     {#if active[mode].length}
-      <p class="hint muted">{
-        mode === "normal" ? "Plan one Warframe reward." : "Pick up to two adapters in the order you want them."
-      } Your picks are saved in Lotus.</p>
+      <div class="guidance muted">
+        <span>{mode === "normal" ? "Plan one Warframe reward" : "Plan up to two adapters in order"}</span>
+        <span>{active.account ? "Picks are saved in Lotus" : "Capture an inventory to see collection status"}</span>
+      </div>
       <ul>
         {#each active[mode] as choice (choice.id)}
           {@const position = picks[mode].indexOf(choice.id)}
@@ -127,22 +128,24 @@
             </div>
             <div class="reward">
               <strong>{choice.name}{mode === "steel" ? " Incarnon Genesis" : ""}</strong>
-              <span class="muted">
-                {#if choice.frame}
-                  {choice.frame.owned ? "Owned" : "Unowned"} · {choice.frame.mastered ? "Mastered" : "Unmastered"} · {choice.frame.subsumed ? "Subsumed" : "Not subsumed"}
-                {:else if choice.variants}
-                  {#if choice.variants.length}
-                    {choice.variants.map((variant) => variant.installed ? `${variant.name} (installed)` : variant.name).join(" · ")}
+              {#if active.account}
+                <span class="muted">
+                  {#if choice.frame}
+                    {choice.frame.owned ? "Owned" : "Unowned"} · {choice.frame.mastered ? "Mastered" : "Unmastered"} · {choice.frame.subsumed ? "Subsumed" : "Not subsumed"}
+                  {:else if choice.variants}
+                    {#if choice.variants.length}
+                      {choice.variants.map((variant) => variant.installed ? `${variant.name} (installed)` : variant.name).join(" · ")}
+                    {:else}
+                      No compatible weapon owned
+                    {/if}
                   {:else}
-                    No compatible weapon owned
+                    Collection match unavailable
                   {/if}
-                {:else}
-                  {active.account ? "Collection match unavailable" : "Capture an inventory to see collection status"}
-                {/if}
-              </span>
+                </span>
+              {/if}
             </div>
             <button class="pick" aria-pressed={position >= 0}
-              aria-label="{position >= 0 ? 'Remove planned pick' : 'Plan'} {choice.name}"
+              aria-label="{position >= 0 ? `Remove planned pick ${choice.name}${mode === 'steel' ? ` (Pick ${position + 1})` : ''}` : `Plan ${choice.name}`}"
               disabled={mode === "steel" && position < 0 && picks.steel.length >= limit}
               onclick={() => pick(choice.id)}>
               {#if position >= 0}<Check size={16} />{mode === "steel" ? `Pick ${position + 1}` : "Planned"}
@@ -151,12 +154,12 @@
           </li>
         {/each}
       </ul>
-      {#if storageFailed}<p class="hint muted" role="status">Couldn’t save these picks to this device.</p>{/if}
+      {#if storageFailed}<p class="notice muted" role="status">Couldn’t save these picks to this device.</p>{/if}
     {:else}
-      <p class="hint muted">No rewards listed for this difficulty.</p>
+      <p class="notice muted">No rewards listed for this difficulty.</p>
     {/if}
   {:else}
-    <p class="hint muted" role="status">{loading ? "Loading the rotation…" : failed ? "Couldn’t load the rotation." : "No current rotation is available."}
+    <p class="notice muted" role="status">{loading ? "Loading the rotation…" : failed ? "Couldn’t load the rotation." : "No current rotation is available."}
       {#if failed}<button onclick={load}>Retry</button>{/if}
     </p>
   {/if}
@@ -166,19 +169,24 @@
   section { margin-bottom: 20px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); }
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
   header p { margin: 4px 0 0; }
-  h2 { font-size: 17px; margin: 0; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0; }
   .muted { color: var(--muted); font-size: 13px; }
-  .modes { display: flex; gap: 4px; }
+  .modes { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 8px; }
+  .modes button { min-height: 28px; background: transparent; color: var(--muted); border-color: transparent; }
+  .modes button[aria-pressed="true"] { color: var(--text); background: var(--surface-hover); border-color: var(--line-strong); }
   button { font: inherit; font-size: 13px; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 32px; cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--line-strong); }
-  button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  .pick[aria-pressed="true"] { color: var(--text); border-color: var(--line-strong); }
+  .pick[aria-pressed="true"] :global(svg) { color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .55; cursor: default; }
-  .hint { margin: 0; padding: 0 16px 12px; }
+  .guidance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 0 16px 8px; }
+  .notice { margin: 0; padding: 8px 16px 12px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 8px 16px; }
+  li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 8px 16px; }
   .art { aspect-ratio: 1; display: grid; place-items: center; }
   img { width: 100%; height: 100%; object-fit: contain; }
   .reward { display: grid; gap: 4px; overflow-wrap: anywhere; }
   .reward strong { font-weight: 600; }
-  .pick { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 76px; }
+  .pick { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 84px; }
 </style>
