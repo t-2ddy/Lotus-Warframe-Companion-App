@@ -826,34 +826,30 @@
     align-items: center;
   }
 
-  /* Each filter is its own labelled panel, spaced well apart from the next. */
   .filters {
-    gap: 16px 28px;
-    margin: 4px 0 20px;
-    padding-bottom: 18px;
+    gap: 8px 12px;
+    margin: 4px 0 16px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--line);
   }
 
   .filter-group {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--surface);
+    gap: 8px;
+    padding: 4px 8px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 6px;
   }
 
   .filter-label {
     font-size: 12px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--muted);
   }
 
   .chip-group {
-    gap: 6px;
+    gap: 4px;
   }
 
   .filter-group select {
@@ -880,8 +876,7 @@
     border-color: var(--line-strong);
   }
 
-  .tabs button.active,
-  .chip-group button.selected {
+  .tabs button.active {
     background: var(--accent);
     border-color: var(--accent);
     color: white;
@@ -889,9 +884,20 @@
   }
 
   .chip-group button {
-    padding: 5px 12px;
+    padding: 4px 8px;
     font-size: 13px;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .chip-group button:hover {
+    background: var(--surface-hover);
+  }
+
+  .chip-group button.selected {
     background: var(--surface-2);
+    border-color: var(--line-strong);
+    font-weight: 600;
   }
 
   .count {

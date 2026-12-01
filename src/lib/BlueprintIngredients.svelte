@@ -46,7 +46,11 @@
     <p role="status">Couldn't load ingredients</p>
   {:else if recipe}
     {#if recipe.required_rank > 0 && (recipe.player_rank === null || recipe.player_rank < recipe.required_rank)}
-      <p class="rank">Requires Mastery Rank {recipe.required_rank}{#if recipe.player_rank !== null} · Yours {recipe.player_rank}{/if}</p>
+      <p class="rank">
+        {recipe.player_rank === null
+          ? `Requires Mastery Rank ${recipe.required_rank}`
+          : `Requires Mastery Rank ${recipe.required_rank} · Yours ${recipe.player_rank}`}
+      </p>
     {/if}
     <table aria-label="Ingredients for one craft">
       <colgroup><col class="ingredient-column" /><col /></colgroup>
