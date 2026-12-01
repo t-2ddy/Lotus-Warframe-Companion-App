@@ -105,11 +105,11 @@ const INSPECT_LOOK: Duration = Duration::from_secs(3);
 const INSPECT_DELAY: Duration = Duration::from_millis(200);
 /// Reroll screen timings after its log lines: the current card is read this long after the
 /// screen opens (AlecaFrame), the new roll this long after the cycle's Yes (`SendResult(4)`; the
-/// reroll animation takes about 3.5 s, plus a second for the effects that linger over the card;
-/// the card is read again only if that read isn't whole), and the kept card this long after a
-/// confirm.
+/// reroll animation takes about 3.5 s, plus half a second for the effects that linger over the
+/// card; the card is read again only if that read isn't whole), and the kept card this long after
+/// a confirm.
 const REROLL_OPEN_DELAY: Duration = Duration::from_millis(200);
-const REROLL_CYCLE_DELAY: Duration = Duration::from_millis(4500);
+const REROLL_CYCLE_DELAY: Duration = Duration::from_millis(4000);
 /// A new roll that still reads badly once taken is read once more, quietly, this much later
 /// (on-screen effects can cover it for a moment).
 const REROLL_REREAD_DELAY: Duration = Duration::from_secs(1);
