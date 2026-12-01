@@ -122,7 +122,7 @@
       {#each nav as item}
         <li>
           {#if item.href}
-            <a href={item.href} class:active={page.url.pathname === item.href}>
+            <a href={item.href} class:active={page.url.pathname === item.href || page.url.pathname.startsWith(item.href + "/")}>
               {@render navIcon(item.icon, item.iconScale)}{item.label}
             </a>
           {:else}

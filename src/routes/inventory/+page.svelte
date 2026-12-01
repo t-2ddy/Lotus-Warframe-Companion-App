@@ -488,6 +488,7 @@
     {/each}
   </div>
   <div class="tools">
+    <a class="build-plans-link" href="/inventory/build-plans">Build Plans</a>
     <input type="search" placeholder="Search" bind:value={search} aria-label="Search" />
     <select bind:value={sort} aria-label="Sort" onchange={() => ([relicCol, setCol] = [null, null])}>
       <option value="name">Sort: Name</option>
@@ -819,6 +820,13 @@
 </div>
 
 <style>
+  .build-plans-link {
+    flex: none;
+    color: var(--accent);
+    font-size: 13px;
+    padding: 8px 4px;
+  }
+
   .toolbar {
     display: flex;
     flex-wrap: wrap;

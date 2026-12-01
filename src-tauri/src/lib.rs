@@ -1,5 +1,6 @@
 pub mod acquisition;
 pub mod arbitration;
+mod build_plans;
 pub mod capture;
 pub mod ducanator;
 mod circuit;
@@ -88,6 +89,7 @@ pub fn run() {
             acquisition::get_item_detail,
             acquisition::get_blueprint_recipe,
             inventory_view::get_inventory,
+            build_plans::get_build_plans,
             market::request_prices,
             market::item_names,
             ducanator::get_ducanator,

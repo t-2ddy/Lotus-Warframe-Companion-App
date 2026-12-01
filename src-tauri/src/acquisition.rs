@@ -93,6 +93,10 @@ impl WikiData {
         self.blueprints.is_empty() && self.research.is_empty() && self.offers.is_empty()
     }
 
+    pub(crate) fn blueprint_entry(&self, name: &str) -> Option<&Lua> {
+        self.blueprints.get(name)
+    }
+
     /// The Clan Dojo lab that researches `name` ("Banshee" → "Tenno Lab").
     pub fn research_lab(&self, name: &str) -> Option<&str> {
         self.research.get(name).map(String::as_str)
