@@ -274,7 +274,7 @@ fn search(q: &str) -> Result<Arc<Vec<RawAuction>>, String> {
     let bytes = match get(&format!("{V1}/auctions/search?{q}")) {
         Ok(b) => b,
         Err(FetchError::NotFound) => return Ok(Arc::new(Vec::new())),
-        Err(FetchError::Retry(e)) => return Err(format!("warframe.market: {e}")),
+        Err(FetchError::Retry(e) | FetchError::Cooldown(e)) => return Err(format!("warframe.market: {e}")),
     };
     let parsed: Payload = serde_json::from_slice(&bytes).map_err(|e| format!("warframe.market auctions: {e}"))?;
     let list: Vec<RawAuction> =

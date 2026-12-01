@@ -342,6 +342,8 @@ pub struct ItemIndex {
     drops: HashMap<String, Vec<Drop>>,
     /// Foundry and Market costs of items that are built.
     builds: HashMap<String, Build>,
+    crafting: HashMap<String, (Vec<Part>, u32)>,
+    blueprint_products: HashMap<String, Vec<String>>,
     /// Weapons an Incarnon Genesis exists for, by base name ("Braton"), from WFCD's
     /// "<Weapon> Incarnon Genesis" adapters.
     genesis: HashSet<String>,
@@ -356,7 +358,7 @@ const VARIANT_PREFIXES: [&str; 10] = ["mk1-", "prisma ", "rakta ", "sancti ", "s
 const VARIANT_SUFFIXES: [&str; 3] = [" prime", " vandal", " wraith"];
 
 /// A weapon's name without its variant words: "Mk1-Braton", "Braton Vandal" → "braton".
-fn variant_base(name: &str) -> String {
+pub(crate) fn variant_base(name: &str) -> String {
     let mut n = name.to_lowercase();
     if let Some(p) = VARIANT_PREFIXES.iter().find(|p| n.starts_with(*p)) {
         n = n[p.len()..].to_string();
@@ -510,6 +512,8 @@ impl ItemIndex {
         let mut catalog_intact = HashSet::new();
         let mut item_drops: HashMap<String, Vec<Drop>> = HashMap::new();
         let mut builds: HashMap<String, Build> = HashMap::new();
+        let mut crafting = HashMap::new();
+        let mut blueprint_products: HashMap<String, Vec<String>> = HashMap::new();
         let mut genesis: HashSet<String> = HashSet::new();
 
         for (category, bytes) in files {
@@ -572,6 +576,15 @@ impl ItemIndex {
                             .collect();
                         relic_rewards.insert(base.to_string(), rewards);
                     }
+                }
+                if !item.components.is_empty() && !crafting.contains_key(&item.unique_name) {
+                    for component in &item.components {
+                        if component.unique_name.is_empty() {
+                            continue;
+                        }
+                        blueprint_products.entry(component.unique_name.clone()).or_default().push(item.unique_name.clone());
+                    }
+                    crafting.insert(item.unique_name.clone(), (merge_parts(&item.components), item.mastery_req.unwrap_or_default() as u32));
                 }
                 if let Some((tab, curve)) = classify(category, &item) {
                     if seen_masterable.insert(item.unique_name.clone()) {
@@ -736,6 +749,8 @@ impl ItemIndex {
             by_name,
             drops: item_drops,
             builds,
+            crafting,
+            blueprint_products,
             genesis,
         }
     }
@@ -826,6 +841,13 @@ impl ItemIndex {
     }
 
     /// Foundry and Market costs of a built item.
+    pub(crate) fn blueprint_product(&self, blueprint: &str, name: &str) -> Option<(&str, &[Part], u32)> {
+        let paths = self.blueprint_products.get(blueprint)?;
+        let path = paths.iter().find(|path| self.get(path).is_some_and(|item| item.name == name))?;
+        let (parts, rank) = self.crafting.get(path)?;
+        Some((path, parts, *rank))
+    }
+
     pub fn build_of(&self, path: &str) -> Option<&Build> {
         self.builds.get(path)
     }
@@ -834,6 +856,10 @@ impl ItemIndex {
     /// own (Felarx, Thalys…).
     pub fn incarnon_capable(&self, name: &str) -> bool {
         NATIVE_INCARNON.contains(&name) || self.genesis.contains(&variant_base(name))
+    }
+
+    pub(crate) fn frame_name_for_code(&self, code: &str) -> Option<&str> {
+        self.frame_codenames.get(code).map(String::as_str)
     }
 
     /// The path of an item by its name ("Orokin Cell"), any case.
