@@ -76,9 +76,7 @@ fn item_name(index: &ItemIndex, section: &str, item: &str) -> String {
 pub fn get_overview(shared: State<'_, Arc<Shared>>) -> Result<Overview, String> {
     let index = shared.items.read().unwrap().clone();
     let guard = shared.store.lock().unwrap();
-    let Some(store) = guard.as_ref() else {
-        return Ok(Overview { known_items: index.len(), ..Default::default() });
-    };
+    let store = guard.as_ref().ok_or("Inventory database is unavailable")?;
     let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
         return Ok(Overview { known_items: index.len(), ..Default::default() });
     };

@@ -297,17 +297,28 @@ struct BundledRelics {
     relics: RelicTables,
 }
 
-/// The Intact tables of a drop data relics.json (empty if it doesn't parse).
-fn drop_tables(bytes: &[u8]) -> RelicTables {
-    let Ok(file) = serde_json::from_slice::<DropFile>(bytes) else { return RelicTables::new() };
-    file.relics
-        .into_iter()
-        .filter(|r| r.state == "Intact" && !r.relic_name.is_empty() && !r.rewards.is_empty())
-        .map(|r| {
-            let rewards = r.rewards.into_iter().map(|x| (x.item_name, x.chance.unwrap_or(0.0))).collect();
-            (format!("{} {}", r.tier, r.relic_name), rewards)
-        })
-        .collect()
+/// Reward tables for each refinement in the drop data (empty if it doesn't parse).
+fn drop_tables(bytes: &[u8]) -> [RelicTables; 4] {
+    let mut tables: [RelicTables; 4] = Default::default();
+    if let Ok(file) = serde_json::from_slice::<DropFile>(bytes) {
+        for relic in file.relics.into_iter().filter(|r| !r.relic_name.is_empty() && !r.rewards.is_empty()) {
+            let Some(slot) = REFINEMENTS.iter().position(|tier| *tier == relic.state) else { continue };
+            let rewards = relic.rewards.into_iter().map(|r| (r.item_name, r.chance.unwrap_or(0.0))).collect();
+            tables[slot].insert(format!("{} {}", relic.tier, relic.relic_name), rewards);
+        }
+    }
+    tables
+}
+
+// DE's drop tables list the per-slot chances for standard relics, common to rare.
+const STANDARD_CHANCES: [[f64; 4]; 3] = [
+    [25.33, 23.33, 20.0, 16.67],
+    [11.0, 13.0, 17.0, 20.0],
+    [2.0, 4.0, 6.0, 10.0],
+];
+
+fn standard_rarity(chance: f64) -> Option<usize> {
+    STANDARD_CHANCES.iter().position(|chances| (chances[0] - chance).abs() < 0.01)
 }
 
 /// Lookup from internal path to item.
@@ -321,6 +332,8 @@ pub struct ItemIndex {
     parent_file: HashMap<String, String>,
     /// Relic name without refinement ("Lith S8") → its rewards, from the Intact entry when present.
     relic_rewards: HashMap<String, Vec<RelicReward>>,
+    /// Published chances by relic and refinement, used by Prime Targets.
+    refined_rewards: [RelicTables; 4],
     /// Internal Warframe codenames from WFCD paths ("Paladin") → names ("Oberon").
     frame_codenames: HashMap<String, String>,
     /// Lowercase item name → path, preferring whole items over components with the same name.
@@ -329,6 +342,8 @@ pub struct ItemIndex {
     drops: HashMap<String, Vec<Drop>>,
     /// Foundry and Market costs of items that are built.
     builds: HashMap<String, Build>,
+    crafting: HashMap<String, (Vec<Part>, u32)>,
+    blueprint_products: HashMap<String, Vec<String>>,
     /// Weapons an Incarnon Genesis exists for, by base name ("Braton"), from WFCD's
     /// "<Weapon> Incarnon Genesis" adapters.
     genesis: HashSet<String>,
@@ -343,7 +358,7 @@ const VARIANT_PREFIXES: [&str; 10] = ["mk1-", "prisma ", "rakta ", "sancti ", "s
 const VARIANT_SUFFIXES: [&str; 3] = [" prime", " vandal", " wraith"];
 
 /// A weapon's name without its variant words: "Mk1-Braton", "Braton Vandal" → "braton".
-fn variant_base(name: &str) -> String {
+pub(crate) fn variant_base(name: &str) -> String {
     let mut n = name.to_lowercase();
     if let Some(p) = VARIANT_PREFIXES.iter().find(|p| n.starts_with(*p)) {
         n = n[p.len()..].to_string();
@@ -493,14 +508,17 @@ impl ItemIndex {
         let mut frame_codenames: HashMap<String, String> = HashMap::new();
         // Every relic WFCD lists (name without refinement), with rewards or not.
         let mut relic_bases: HashSet<String> = HashSet::new();
-        let mut drops: Option<RelicTables> = None;
+        let mut drops: [RelicTables; 4] = Default::default();
+        let mut catalog_intact = HashSet::new();
         let mut item_drops: HashMap<String, Vec<Drop>> = HashMap::new();
         let mut builds: HashMap<String, Build> = HashMap::new();
+        let mut crafting = HashMap::new();
+        let mut blueprint_products: HashMap<String, Vec<String>> = HashMap::new();
         let mut genesis: HashSet<String> = HashSet::new();
 
         for (category, bytes) in files {
             if category == DROPS {
-                drops = Some(drop_tables(bytes)).filter(|t| !t.is_empty());
+                drops = drop_tables(bytes);
                 continue;
             }
             let Ok(raw) = serde_json::from_slice::<Vec<RawItem>>(bytes) else {
@@ -539,6 +557,9 @@ impl ItemIndex {
                 }
                 if category == "Relics" && !item.rewards.is_empty() {
                     let (base, refinement) = split_relic_name(&name);
+                    if refinement == "Intact" {
+                        catalog_intact.insert(base.to_string());
+                    }
                     // Intact chances rank rarity reliably; other refinements are only a fallback.
                     if refinement == "Intact" || !relic_rewards.contains_key(base) {
                         let rewards = item
@@ -555,6 +576,15 @@ impl ItemIndex {
                             .collect();
                         relic_rewards.insert(base.to_string(), rewards);
                     }
+                }
+                if !item.components.is_empty() && !crafting.contains_key(&item.unique_name) {
+                    for component in &item.components {
+                        if component.unique_name.is_empty() {
+                            continue;
+                        }
+                        blueprint_products.entry(component.unique_name.clone()).or_default().push(item.unique_name.clone());
+                    }
+                    crafting.insert(item.unique_name.clone(), (merge_parts(&item.components), item.mastery_req.unwrap_or_default() as u32));
                 }
                 if let Some((tab, curve)) = classify(category, &item) {
                     if seen_masterable.insert(item.unique_name.clone()) {
@@ -671,19 +701,42 @@ impl ItemIndex {
             }
             // WFCD names Requiem relics "Requiem I Relic"; the drop data says "Requiem I".
             let key = base.strip_suffix(" Relic").unwrap_or(base);
-            let Some(table) = drops.as_ref().and_then(|d| d.get(key)).or_else(|| bundled.relics.get(key)) else { continue };
+            let Some(table) = drops[0].get(key).or_else(|| bundled.relics.get(key)) else { continue };
             let rewards = table
                 .iter()
                 .map(|(name, chance)| RelicReward { path: path_of(name), name: clean_name(name), chance: *chance })
                 .collect();
             relic_rewards.insert(base.clone(), rewards);
+            catalog_intact.insert(base.clone());
             filled += 1;
         }
         if filled > 0 {
-            let source = if drops.is_some() { "drop data" } else { "bundled snapshot" };
+            let source = if drops[0].is_empty() { "bundled snapshot" } else { "drop data" };
             eprintln!("[translate] {filled} relics had no WFCD rewards; filled from the {source}");
         }
 
+        // Fill published gaps only from confirmed, standard Intact tables.
+        for base in catalog_intact {
+            let rewards = &relic_rewards[&base];
+            let mut counts = [0; 3];
+            for reward in rewards {
+                if let Some(slot) = standard_rarity(reward.chance) {
+                    counts[slot] += 1;
+                }
+            }
+            if rewards.len() != 6 || counts != [3, 2, 1] {
+                continue;
+            }
+            let key = base.strip_suffix(" Relic").unwrap_or(&base);
+            for (refinement, tables) in drops.iter_mut().enumerate() {
+                tables.entry(key.to_string()).or_insert_with(|| {
+                    rewards.iter().filter_map(|reward| {
+                        let rarity = standard_rarity(reward.chance)?;
+                        Some((reward.name.clone(), STANDARD_CHANCES[rarity][refinement]))
+                    }).collect()
+                });
+            }
+        }
         let parent_file = parent_of.into_iter().map(|(path, (_, file))| (path, file)).collect();
         Self {
             items,
@@ -691,10 +744,13 @@ impl ItemIndex {
             used_in_crafting,
             parent_file,
             relic_rewards,
+            refined_rewards: drops,
             frame_codenames,
             by_name,
             drops: item_drops,
             builds,
+            crafting,
+            blueprint_products,
             genesis,
         }
     }
@@ -738,6 +794,14 @@ impl ItemIndex {
         self.relic_rewards.get(base_name).map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn relic_chance(&self, base: &str, refinement: usize, name: &str) -> Option<f64> {
+        let key = base.strip_suffix(" Relic").unwrap_or(base);
+        self.refined_rewards.get(refinement)?.get(key)?.iter()
+            .find(|(item, _)| item.eq_ignore_ascii_case(name))
+            .map(|(_, chance)| *chance)
+            .filter(|chance| *chance > 0.0 && *chance <= 100.0)
+    }
+
     /// Every relic (name without refinement) with its rewards.
     pub fn relics(&self) -> impl Iterator<Item = (&str, &[RelicReward])> {
         self.relic_rewards.iter().map(|(name, rewards)| (name.as_str(), rewards.as_slice()))
@@ -777,6 +841,13 @@ impl ItemIndex {
     }
 
     /// Foundry and Market costs of a built item.
+    pub(crate) fn blueprint_product(&self, blueprint: &str, name: &str) -> Option<(&str, &[Part], u32)> {
+        let paths = self.blueprint_products.get(blueprint)?;
+        let path = paths.iter().find(|path| self.get(path).is_some_and(|item| item.name == name))?;
+        let (parts, rank) = self.crafting.get(path)?;
+        Some((path, parts, *rank))
+    }
+
     pub fn build_of(&self, path: &str) -> Option<&Build> {
         self.builds.get(path)
     }
@@ -785,6 +856,10 @@ impl ItemIndex {
     /// own (Felarx, Thalys…).
     pub fn incarnon_capable(&self, name: &str) -> bool {
         NATIVE_INCARNON.contains(&name) || self.genesis.contains(&variant_base(name))
+    }
+
+    pub(crate) fn frame_name_for_code(&self, code: &str) -> Option<&str> {
+        self.frame_codenames.get(code).map(String::as_str)
     }
 
     /// The path of an item by its name ("Orokin Cell"), any case.
@@ -1030,7 +1105,7 @@ pub fn load_cached(dir: &Path) -> Vec<(String, Vec<u8>)> {
 /// empty, and relics come with rewards.
 fn usable(name: &str, bytes: &[u8]) -> bool {
     if name == DROPS {
-        return !drop_tables(bytes).is_empty();
+        return !drop_tables(bytes)[0].is_empty();
     }
     match serde_json::from_slice::<Vec<RawItem>>(bytes) {
         Ok(items) if name == "Relics" => items.iter().any(|i| !i.rewards.is_empty()),

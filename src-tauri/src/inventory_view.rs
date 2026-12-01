@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::State;
 
+use crate::acquisition::{BlueprintReadiness, BlueprintRecipes, WikiData};
 use crate::foundry::blueprint_of;
 use crate::pipeline::Shared;
 use crate::translate::wfcd::{split_relic_name, BLUEPRINT_IMAGE, REFINEMENTS};
@@ -27,6 +28,8 @@ pub struct Tile {
     /// "Blueprint" / "Part" on the Parts tab; the WFCD type ("Resource", "Gem", …) on Misc.
     pub kind: String,
     pub prime: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<BlueprintReadiness>,
     /// What a part builds: "warframe", "weapon", "companion" or "other".
     pub builds: &'static str,
 }
@@ -205,7 +208,7 @@ struct ModAcc {
 }
 
 /// Builds the Inventory tabs from the stored state. Pure, so it can be tested without Tauri.
-pub fn build(index: &ItemIndex, current: &Flat) -> InventoryData {
+pub fn build(index: &ItemIndex, wiki: &WikiData, current: &Flat) -> InventoryData {
     let mut data = InventoryData::default();
     let mut relics: HashMap<String, RelicRow> = HashMap::new();
     let mut mods: HashMap<String, ModAcc> = HashMap::new();
@@ -253,6 +256,15 @@ pub fn build(index: &ItemIndex, current: &Flat) -> InventoryData {
                 }
             }
             _ => {}
+        }
+    }
+
+    let blueprints = data.parts.iter_mut().filter(|tile| tile.kind == "Blueprint");
+    let mut blueprints = blueprints.peekable();
+    if blueprints.peek().is_some() {
+        let recipes = BlueprintRecipes::new(index, wiki, current);
+        for tile in blueprints {
+            tile.readiness = Some(recipes.readiness(&tile.path));
         }
     }
 
@@ -346,6 +358,7 @@ fn part_tile(index: &ItemIndex, path: &str, count: i64, blueprint: bool) -> Tile
         count,
         kind: if blueprint { "Blueprint" } else { "Part" }.to_string(),
         prime: name.contains("Prime"),
+        readiness: None,
         builds: index.parent_file_of_part(path).map_or_else(|| builds_from_path(path), builds_from_file),
         name,
     }
@@ -362,6 +375,7 @@ fn misc_tile(index: &ItemIndex, path: &str, count: i64) -> Tile {
         count,
         kind: info.and_then(|i| i.kind.clone()).unwrap_or_else(|| "Other".to_string()),
         prime: name.contains("Prime"),
+        readiness: None,
         builds: "other",
         name,
     }
@@ -422,13 +436,16 @@ fn mod_tiles(index: &ItemIndex, acc: HashMap<String, ModAcc>) -> Vec<ModTile> {
 #[tauri::command]
 pub fn get_inventory(shared: State<'_, Arc<Shared>>) -> Result<InventoryData, String> {
     let index = shared.items.read().unwrap().clone();
-    let guard = shared.store.lock().unwrap();
-    let Some(store) = guard.as_ref() else { return Ok(InventoryData::default()) };
-    let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
-        return Ok(InventoryData::default());
+    let wiki = shared.wiki.read().unwrap().clone();
+    let current = {
+        let guard = shared.store.lock().unwrap();
+        let store = guard.as_ref().ok_or("Inventory database is unavailable")?;
+        let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
+            return Ok(InventoryData::default());
+        };
+        store.current(&account).map_err(|e| e.to_string())?
     };
-    let current = store.current(&account).map_err(|e| e.to_string())?;
-    Ok(build(&index, &current))
+    Ok(build(&index, &wiki, &current))
 }
 
 #[cfg(test)]
@@ -493,13 +510,15 @@ mod tests {
                 {"UpgradeFingerprint": "{\"lvl\":10}", "ItemType": "/M/Serration"},
                 {"UpgradeFingerprint": "{\"lvl\":8}", "ItemType": "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare"}]
         }"#;
-        let data = build(&index(), &parse(raw.as_bytes()).unwrap().values);
+        let data = build(&index(), &WikiData::default(), &parse(raw.as_bytes()).unwrap().values);
 
         let names: Vec<&str> = data.parts.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Braton Prime Barrel", "Paladin Chassis Blueprint"]);
         let barrel = &data.parts[0];
         assert_eq!((barrel.kind.as_str(), barrel.prime, barrel.builds), ("Part", true, "weapon"));
+        assert_eq!(barrel.readiness, None);
         assert_eq!((data.parts[1].kind.as_str(), data.parts[1].builds), ("Blueprint", "warframe"));
+        assert_eq!(data.parts[1].readiness, Some(BlueprintReadiness::Unknown));
 
         let relic_names: Vec<&str> = data.relics.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(relic_names, ["Lith S8", "Lith S10", "Axi A1"], "era order, then natural order");
@@ -557,7 +576,7 @@ mod tests {
                 "MiscItems":[{{"ItemCount":1,"ItemType":"{wr}FrostPrimeChassisComponent"}},{{"ItemCount":1,"ItemType":"{wp}BratonPrimeBarrel"}},
                     {{"ItemCount":1,"ItemType":"{wp}BratonBarrel"}},{{"ItemCount":9,"ItemType":"/Lotus/Types/Items/MiscItems/OrokinCell"}}]}}"#
         );
-        let data = build(&index, &parse(raw.as_bytes()).unwrap().values);
+        let data = build(&index, &WikiData::default(), &parse(raw.as_bytes()).unwrap().values);
         let sets: Vec<(&str, i64)> = data.sets.iter().map(|s| (s.name.as_str(), s.count)).collect();
         assert_eq!(sets, [("Frost Prime", 2)], "only complete sets; Braton has one barrel of two");
         let frost = &data.sets[0];

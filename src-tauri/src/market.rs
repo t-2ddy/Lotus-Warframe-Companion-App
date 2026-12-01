@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, RwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -129,6 +129,7 @@ pub fn parse_top(bytes: &[u8]) -> Result<(Option<i64>, Option<i64>), String> {
 struct Queue {
     order: VecDeque<PriceKey>,
     queued: HashSet<PriceKey>,
+    retries: HashMap<PriceKey, (Instant, Duration)>,
 }
 
 impl Queue {
@@ -140,16 +141,41 @@ impl Queue {
         self.order.push_front(key);
     }
 
+    #[cfg(test)]
     fn pop(&mut self) -> Option<PriceKey> {
-        let key = self.order.pop_front()?;
+        self.pop_ready(Instant::now())
+    }
+
+    fn pop_ready(&mut self, now: Instant) -> Option<PriceKey> {
+        let position = self.order.iter().position(|key| self.retries.get(key).is_none_or(|(due, _)| *due <= now))?;
+        let key = self.order.remove(position)?;
         self.queued.remove(&key);
         Some(key)
+    }
+
+    fn retry(&mut self, key: PriceKey, now: Instant) -> Duration {
+        let delay = self.retries.get(&key).map_or(FIRST_BACKOFF, |(_, delay)| (*delay * 2).min(MAX_BACKOFF));
+        self.retries.insert(key.clone(), (now + delay, delay));
+        if !self.queued.insert(key.clone()) {
+            self.order.retain(|queued| queued != &key);
+        }
+        self.order.push_back(key);
+        delay
+    }
+
+    fn next_retry(&self, now: Instant) -> Option<Duration> {
+        self.order.iter().filter_map(|key| self.retries.get(key).map(|(due, _)| due.saturating_duration_since(now))).min()
+    }
+
+    fn clear_retry(&mut self, key: &PriceKey) {
+        self.retries.remove(key);
     }
 }
 
 pub(crate) enum FetchError {
     NotFound,
     Retry(String),
+    Cooldown(String),
 }
 
 /// Waits until [`REQUEST_GAP`] has passed since the last warframe.market request from any part of
@@ -180,7 +206,9 @@ pub(crate) fn get(url: &str) -> Result<Vec<u8>, FetchError> {
             r.body_mut().with_config().limit(16 * 1024 * 1024).read_to_vec().map_err(|e| FetchError::Retry(e.to_string()))
         }
         Err(ureq::Error::StatusCode(404)) => Err(FetchError::NotFound),
-        Err(e) => Err(FetchError::Retry(e.to_string())),
+        Err(e @ ureq::Error::StatusCode(429 | 500..=599)) => Err(FetchError::Cooldown(e.to_string())),
+        Err(e @ ureq::Error::StatusCode(_)) => Err(FetchError::Retry(e.to_string())),
+        Err(e) => Err(FetchError::Cooldown(e.to_string())),
     }
 }
 
@@ -296,7 +324,7 @@ impl Market {
             let bytes = match get(&format!("{API}/items")) {
                 Ok(b) => b,
                 Err(FetchError::NotFound) => return Err("item list not found".into()),
-                Err(FetchError::Retry(e)) => {
+                Err(FetchError::Retry(e) | FetchError::Cooldown(e)) => {
                     // Keep using an old list if there is one.
                     return if self.slugs.read().unwrap().is_some() { Ok(()) } else { Err(e) };
                 }
@@ -320,10 +348,14 @@ impl Market {
             let key = {
                 let mut q = self.queue.lock().unwrap();
                 loop {
-                    if let Some(k) = q.pop() {
+                    let now = Instant::now();
+                    if let Some(k) = q.pop_ready(now) {
                         break k;
                     }
-                    q = self.wake.wait(q).unwrap();
+                    q = match q.next_retry(now) {
+                        Some(delay) => self.wake.wait_timeout(q, delay).unwrap().0,
+                        None => self.wake.wait(q).unwrap(),
+                    };
                 }
             };
 
@@ -336,6 +368,7 @@ impl Market {
             }
 
             let Some(Some(slug)) = self.slug(&key.path) else {
+                self.queue.lock().unwrap().clear_retry(&key);
                 let _ = app.emit("market-price", PriceView::new(&key, PriceStatus::Untradable, None));
                 continue;
             };
@@ -344,6 +377,7 @@ impl Market {
             let max_age = self.max_age.lock().unwrap().get(&key).copied().unwrap_or(PRICE_TTL_MS);
             let cached = shared.store.lock().unwrap().as_ref().and_then(|s| s.price(&slug, key.rank).ok().flatten());
             if let Some(p) = cached.filter(|p| now_ms() - p.fetched_at < max_age) {
+                self.queue.lock().unwrap().clear_retry(&key);
                 let _ = app.emit("market-price", PriceView::new(&key, PriceStatus::Fresh, Some(p)));
                 continue;
             }
@@ -355,6 +389,7 @@ impl Market {
             };
             match result {
                 Ok((wts, wtb)) => {
+                    self.queue.lock().unwrap().clear_retry(&key);
                     let price = StoredPrice { wts, wtb, fetched_at: now_ms() };
                     if let Some(store) = shared.store.lock().unwrap().as_ref() {
                         let _ = store.put_price(&slug, key.rank, price);
@@ -364,11 +399,17 @@ impl Market {
                     backoff = FIRST_BACKOFF;
                 }
                 Err(FetchError::NotFound) => {
+                    self.queue.lock().unwrap().clear_retry(&key);
                     let _ = app.emit("market-price", PriceView::new(&key, PriceStatus::Untradable, None));
                 }
                 Err(FetchError::Retry(e)) => {
+                    let rank = key.rank;
+                    let delay = self.queue.lock().unwrap().retry(key, Instant::now());
+                    eprintln!("[market] {slug} rank {rank}: {e}; retrying this item in {} s", delay.as_secs());
+                }
+                Err(FetchError::Cooldown(e)) => {
                     eprintln!("[market] {slug} rank {}: {e}; pausing {} s", key.rank, backoff.as_secs());
-                    self.enqueue(key);
+                    self.queue.lock().unwrap().retry(key, Instant::now());
                     std::thread::sleep(backoff);
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                     continue;
@@ -460,6 +501,21 @@ mod tests {
         let empty = br#"{"data":{"sell":[{"platinum":3}],"buy":[]}}"#;
         assert_eq!(parse_top(empty).unwrap(), (Some(3), None));
         assert!(parse_top(b"not json").is_err());
+    }
+
+    #[test]
+    fn delayed_item_does_not_block_other_prices() {
+        let mut queue = Queue::default();
+        let bad = PriceKey { path: "bad".into(), rank: 0 };
+        let good = PriceKey { path: "good".into(), rank: 0 };
+        let now = Instant::now();
+        queue.push_front(good.clone());
+        assert_eq!(queue.retry(bad.clone(), now), FIRST_BACKOFF);
+        queue.push_front(bad.clone());
+        assert_eq!(queue.pop_ready(now), Some(good));
+        assert_eq!(queue.pop_ready(now), None);
+        assert_eq!(queue.next_retry(now), Some(FIRST_BACKOFF));
+        assert_eq!(queue.pop_ready(now + FIRST_BACKOFF), Some(bad));
     }
 
     #[test]

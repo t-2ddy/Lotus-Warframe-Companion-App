@@ -7,6 +7,12 @@ it's 0.x, anything may still change.
 
 ### Added
 - Daily checklist: see remaining Focus and Syndicate Standing from your last inventory capture.
+- Mastery Helper: track a Prime part, rank your relics by their drop chance,
+  and see compatible live Void Fissures.
+- Inventory: save blueprints in Build Plans and see one shopping list for their combined costs.
+- Home: see the current Circuit rewards alongside your collection and plan your weekly picks.
+- Inventory: see which owned blueprints are buildable. Open a blueprint to see the ingredients
+  for one craft, including what you own and what's missing.
 
 ## [1.1.2] — 2026-11-28
 

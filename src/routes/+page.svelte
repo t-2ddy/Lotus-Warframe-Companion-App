@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { friendlyError } from "$lib/errors";
   import { listen } from "@tauri-apps/api/event";
@@ -6,6 +7,7 @@
   import { dateTime } from "$lib/format";
   import Fissures from "$lib/Fissures.svelte";
   import CurrencyCharts from "$lib/CurrencyCharts.svelte";
+  import Circuit from "$lib/Circuit.svelte";
   import Checklist from "$lib/Checklist.svelte";
   import type { DailyLimitObservation } from "$lib/DailyLimits.svelte";
 
@@ -20,10 +22,24 @@
 
   let overview = $state<Overview | null>(null);
 
-  const load = () =>
-    invoke<Overview>("get_overview")
-      .then((o) => (overview = o))
-      .catch(() => {});
+  let loadFailed = $state(false);
+  let loading = $state(true);
+  let request = 0;
+
+  async function load() {
+    const id = ++request;
+    loading = true;
+    try {
+      const result = await invoke<Overview>("get_overview");
+      if (id !== request) return;
+      overview = result;
+      loadFailed = false;
+    } catch {
+      if (id === request) loadFailed = true;
+    } finally {
+      if (id === request) loading = false;
+    }
+  }
 
   // --- Arbitrations: today plus the next 2 days, in this PC's local time ---
 
@@ -182,8 +198,11 @@
 </script>
 
 <div class="home">
+  {#if loadFailed}
+    <DataLoadNotice label="overview" stale={overview !== null} {loading} retry={load} />
+  {/if}
   {#if !overview}
-    <p class="muted">Loading…</p>
+    {#if !loadFailed}<p class="muted" role="status">Loading overview…</p>{/if}
   {:else if !overview.account}
     <h1>Welcome</h1>
     <p class="muted">No inventory captured yet. Log in or finish a mission with the app open.</p>
@@ -225,6 +244,7 @@
   {/if}
 
   <Checklist dailyLimits={overview?.dailyLimits ?? null} />
+  <Circuit />
 
   <div class="boards">
   <div class="boards-row">

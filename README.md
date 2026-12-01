@@ -74,8 +74,9 @@ third-party tools, so use it at your own risk. Here's exactly what Lotus does, s
   screen, so this is the one place Lotus reads from the game process. It only reads: it never
   writes to the game, injects code, hooks it, automates it or sends it input.
 
-Tools that read the game this way are widely used and generally tolerated, but that's not a
-promise. If you're not comfortable with the memory read, don't use Lotus.
+Digital Extremes says external software is used at your own risk. See its
+[third-party software policy](https://support.warframe.com/hc/en-us/articles/360030014351-Third-Party-Software-and-You)
+and the [Warframe EULA](https://www.warframe.com/en/EULA) before deciding whether to use Lotus.
 
 **Why does Windows warn me when I install it?**
 The installer isn't code-signed yet (signing certificates cost money). SmartScreen warns about
@@ -424,7 +425,7 @@ window that ignores the mouse until **Ctrl+Tab**. The game must run in **Borderl
 
 ## Building and running
 
-**Needs:** Windows 10 or 11, Node 24 and npm, Rust (MSVC toolchain) with the Visual Studio Build
+**Needs:** Windows 10 or 11, Node 22 or later and npm, Rust (MSVC toolchain) with the Visual Studio Build
 Tools, and Python 3 only to regenerate bundled data.
 
 ```sh

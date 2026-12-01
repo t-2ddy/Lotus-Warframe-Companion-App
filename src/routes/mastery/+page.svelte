@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
@@ -135,10 +136,24 @@
   let prices = $state<Record<string, PriceView>>({});
   let pricesRequested = false;
 
-  const load = () =>
-    invoke<MasteryData>("get_mastery")
-      .then((d) => (data = d))
-      .catch(() => {});
+  let loadFailed = $state(false);
+  let loading = $state(true);
+  let request = 0;
+
+  async function load() {
+    const id = ++request;
+    loading = true;
+    try {
+      const result = await invoke<MasteryData>("get_mastery");
+      if (id !== request) return;
+      data = result;
+      loadFailed = false;
+    } catch {
+      if (id === request) loadFailed = true;
+    } finally {
+      if (id === request) loading = false;
+    }
+  }
 
   onMount(() => {
     load();
@@ -457,8 +472,11 @@
   </section>
 {/snippet}
 
+{#if loadFailed}
+  <DataLoadNotice label="mastery progress" stale={data !== null} {loading} retry={load} />
+{/if}
 {#if !data}
-  <p class="muted">Loading…</p>
+  {#if !loadFailed}<p class="muted" role="status">Loading mastery progress…</p>{/if}
 {:else if !data.hasData}
   <p class="muted">No inventory captured yet. Log in or finish a mission with the app open.</p>
 {:else}
@@ -513,6 +531,7 @@
           </button>
         {/each}
       </div>
+      <a class="prime-targets-link" href="/mastery/prime-targets">Prime Targets</a>
     </div>
 
     {#if mode === "platinum"}
@@ -881,6 +900,13 @@
 {/if}
 
 <style>
+  .prime-targets-link {
+    flex: none;
+    color: var(--accent);
+    font-size: 13px;
+    padding: 8px 4px;
+  }
+
   .muted {
     color: var(--muted);
   }

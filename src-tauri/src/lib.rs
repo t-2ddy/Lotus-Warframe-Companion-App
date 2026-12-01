@@ -1,13 +1,16 @@
 pub mod acquisition;
 pub mod arbitration;
+mod build_plans;
 pub mod capture;
 pub mod ducanator;
+mod circuit;
 pub mod foundry;
 mod gamelog;
 mod images;
 pub mod inventory_view;
 pub mod market;
 pub mod mastery;
+mod prime_targets;
 mod net;
 mod overlay;
 mod overview;
@@ -86,13 +89,17 @@ pub fn run() {
             foundry::get_foundry,
             foundry::set_favorite,
             acquisition::get_item_detail,
+            acquisition::get_blueprint_recipe,
             inventory_view::get_inventory,
+            build_plans::get_build_plans,
             market::request_prices,
             market::item_names,
             ducanator::get_ducanator,
             mastery::get_mastery,
+            prime_targets::get_prime_targets,
             arbitration::get_arbitrations,
             worldstate::get_fissures,
+            circuit::get_circuit,
             stats::get_currency_history,
             rivens::get_rivens,
             riven_data::riven_data_status,
