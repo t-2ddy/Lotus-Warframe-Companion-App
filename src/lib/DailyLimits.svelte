@@ -45,7 +45,7 @@
           <div class="row">
             <dt>{row.label}</dt>
             <dd class:capped={row.remaining === 0}>
-              {numbers.format(row.remaining)}{#if row.maximum != null}<span class="muted"> / {numbers.format(row.maximum)}</span>{/if}
+              {numbers.format(row.remaining)}{#if row.maximum != null}<span class="muted">{" / "}{numbers.format(row.maximum)}</span>{/if}
             </dd>
           </div>
         {/each}
