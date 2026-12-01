@@ -101,7 +101,7 @@
 
 <a class="back" href="/mastery"><ArrowLeft size={16} /> Mastery Helper</a>
 <h1>Prime Targets</h1>
-<p class="muted intro">Track a missing Prime part, then choose a relic and a live Void Fissure.</p>
+<p class="muted intro">Find an owned relic and an active Fissure for a missing Prime part</p>
 
 {#if accountError}
   <p class="muted" role="status">{data ? "Couldn’t refresh your inventory. These counts are from the last load." : "Couldn’t load your inventory."}
@@ -135,7 +135,8 @@
         </div>
         <div class="label">
           <strong>{goal.name}</strong>
-          {#if goal.missing}<span class="muted">{goal.setName} · {goal.missing.toLocaleString()} missing</span>
+          {#if goal.missing}
+            <span class="muted">{#if !goal.name.includes(goal.setName)}{goal.setName} · {/if}{goal.missing.toLocaleString()} missing</span>
           {:else}<span class="acquired"><Check size={16} /> Part acquired</span>{/if}
         </div>
         <button onclick={() => track("")}>Clear target</button>
@@ -151,7 +152,7 @@
       <section aria-labelledby="relics-heading">
         <header>
           <h2 id="relics-heading">Your relics</h2>
-          {#if goal.relics.length}<p class="muted">Chance per relic at its current refinement</p>{/if}
+          {#if goal.relics.length}<p class="muted">Drop chance per relic</p>{/if}
         </header>
         {#if goal.relics.length}
           <ul>
@@ -179,7 +180,7 @@
       <section aria-labelledby="missions-heading">
         <header>
           <h2 id="missions-heading">Live Fissures</h2>
-          {#if relic}<p class="muted">For {relic.name} · {relic.era} or Omnia</p>{/if}
+          {#if relic}<p class="muted" aria-live="polite">{relic.name} {relic.refinement} · {relic.era} or Omnia</p>{/if}
         </header>
         {#if fissureError}
           <p class="empty muted" role="status">Couldn’t refresh live Fissures. <button onclick={loadFissures}>Retry</button></p>
@@ -215,11 +216,14 @@
 <style>
   .back { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 13px; }
   h1 { margin: 8px 0 4px; }
-  h2 { margin: 0; font-size: 17px; }
+  h2 { margin: 0; font-size: 17px; font-weight: 600; }
   .intro { margin: 0 0 16px; }
   .muted { color: var(--muted); font-size: 13px; }
   .target { margin-bottom: 16px; }
-  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+  .board { display: grid; gap: 16px; align-items: start; }
+  @media (min-width: 1024px) {
+    .board { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+  }
   section { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
   header { padding: 12px 16px; }
   header p { margin: 4px 0 0; }
@@ -227,12 +231,13 @@
   input, select, button { min-width: 0; min-height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; padding: 4px 8px; }
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--line-strong); }
+  :is(button, input, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .55; cursor: default; }
   ul { list-style: none; padding: 0; margin: 0; }
   li, .target-row, .empty { border-top: 1px solid var(--line); }
   .target-row, .relic, .mission { display: grid; align-items: center; gap: 8px; padding: 8px 16px; }
   .target-row, .relic { grid-template-columns: 40px minmax(0, 1fr) auto; }
-  .mission { grid-template-columns: minmax(0, 1fr) auto; min-height: 56px; }
+  .mission { grid-template-columns: minmax(0, 1fr) auto; box-sizing: content-box; min-height: 40px; }
   .art { position: relative; display: block; width: 40px; height: 40px; }
   .art img { width: 100%; height: 100%; object-fit: contain; }
   .art .layer { position: absolute; inset: 0; }
@@ -244,7 +249,7 @@
   .relic[aria-pressed="true"] { background: var(--surface-2); box-shadow: inset 2px 0 var(--accent); }
   .relic:focus-visible { outline-offset: -2px; }
   .chance, .time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .relic[aria-pressed="true"] .chance { color: var(--accent); }
+  .relic[aria-pressed="true"] .chance { color: var(--text); }
   .empty { margin: 0; padding: 12px 16px; }
   @media (max-width: 630px) {
     form { grid-template-columns: minmax(0, 1fr) auto; }
