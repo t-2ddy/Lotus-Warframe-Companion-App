@@ -6,6 +6,7 @@
   import Check from "@lucide/svelte/icons/check";
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
+  import LockKeyhole from "@lucide/svelte/icons/lock-keyhole";
   import X from "@lucide/svelte/icons/x";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
@@ -13,6 +14,7 @@
   const READINESS_LABELS = {
     buildable: { label: "Ready", description: "Buildable", icon: Check },
     missing: { label: "Short", description: "Missing items", icon: CircleAlert },
+    rankLocked: { label: "MR lock", description: "Mastery Rank requirement unmet", icon: LockKeyhole },
     unknown: { label: "Unknown", description: "Unknown", icon: CircleQuestionMark },
   };
 
@@ -789,7 +791,7 @@
             <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
             <div>
               <h2 id="inventory-item-name">{selectedPart.name}</h2>
-              <p>{selectedPart.kind}{#if selectedPart.prime} <span class="prime">Prime</span>{/if} · {selectedPart.count.toLocaleString()} owned</p>
+              <p>{selectedPart.count.toLocaleString()} owned</p>
             </div>
           </header>
           {#if selectedPart.kind === "Blueprint"}
@@ -1225,11 +1227,6 @@
 
   .ranks {
     font-size: 14px;
-  }
-
-  .prime {
-    color: var(--gold);
-    font-weight: 600;
   }
 
   /* Rarity colours (mods, arcanes, relic rewards) */

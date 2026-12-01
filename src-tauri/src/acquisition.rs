@@ -20,7 +20,7 @@ use crate::pipeline::Shared;
 use crate::translate::lua::{parse_module, Lua};
 use crate::translate::nodes::MAX_AGE;
 use crate::translate::wfcd::Drop;
-use crate::translate::{Flat, ItemIndex, Masterable, CURRENCY};
+use crate::translate::{Flat, ItemIndex, Masterable, ACCOUNT, CURRENCY};
 
 const WIKI_URL: &str = "https://wiki.warframe.com/w/Module:";
 /// (module, cache file name)
@@ -494,6 +494,8 @@ fn wiki_recipe(index: &ItemIndex, owned: &HashMap<String, i64>, entry: &Lua) -> 
 #[derive(Debug, Serialize)]
 pub struct BlueprintRecipe {
     ingredients: Vec<BlueprintIngredient>,
+    required_rank: u32,
+    player_rank: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -509,6 +511,7 @@ pub struct BlueprintIngredient {
 pub enum BlueprintReadiness {
     Buildable,
     Missing,
+    RankLocked,
     Unknown,
 }
 
@@ -516,7 +519,9 @@ impl BlueprintRecipe {
     fn readiness(&self) -> BlueprintReadiness {
         if self.ingredients.iter().any(|part| part.owned.is_some_and(|owned| owned < part.needed)) {
             BlueprintReadiness::Missing
-        } else if self.ingredients.is_empty() || self.ingredients.iter().any(|part| part.owned.is_none()) {
+        } else if self.player_rank.is_some_and(|rank| rank < i64::from(self.required_rank)) {
+            BlueprintReadiness::RankLocked
+        } else if (self.required_rank > 0 && self.player_rank.is_none()) || self.ingredients.is_empty() || self.ingredients.iter().any(|part| part.owned.is_none()) {
             BlueprintReadiness::Unknown
         } else {
             BlueprintReadiness::Buildable
@@ -537,6 +542,7 @@ pub(crate) struct BlueprintRecipes<'a> {
     wiki: &'a WikiData,
     owned: HashMap<String, i64>,
     credits: Option<i64>,
+    player_rank: Option<i64>,
     parents: HashMap<String, Vec<&'a Masterable>>,
 }
 
@@ -557,7 +563,11 @@ impl<'a> BlueprintRecipes<'a> {
                 }
             }
         }
-        Self { index, wiki, owned, credits: current.get(&(CURRENCY.into(), "RegularCredits".into())).copied(), parents }
+        Self {
+            index, wiki, owned, parents,
+            credits: current.get(&(CURRENCY.into(), "RegularCredits".into())).copied(),
+            player_rank: current.get(&(ACCOUNT.into(), "PlayerLevel".into())).copied(),
+        }
     }
 
     pub fn readiness(&self, path: &str) -> BlueprintReadiness {
@@ -571,11 +581,10 @@ impl<'a> BlueprintRecipes<'a> {
         let name = blueprint.strip_suffix(" Blueprint")?;
         let candidates = self.parents.get(path).map_or(&[][..], Vec::as_slice);
 
-        if let Some(item) = candidates.iter().find(|item| {
-            item.parts.iter().any(|part| part.path == path) && index.display_name(&item.path) == name
-        }) {
-            let ingredients: Vec<_> = item
-                .parts
+        let product = index.blueprint_product(path, name);
+        let required_rank = product.map_or(0, |(_, _, rank)| rank);
+        if let Some((product_path, parts, _)) = product {
+            let ingredients: Vec<_> = parts
                 .iter()
                 .filter(|part| part.path != path)
                 .map(|part| BlueprintIngredient {
@@ -586,9 +595,9 @@ impl<'a> BlueprintRecipes<'a> {
                 })
                 .collect();
             if !ingredients.is_empty() {
-                let credits = index.build_of(&item.path).map_or(0, |build| build.credits);
+                let credits = index.build_of(product_path).map_or(0, |build| build.credits);
                 let credits = if credits > 0 { credits } else { wiki.blueprints.get(name).and_then(|entry| entry.n("Credits")).unwrap_or(0) };
-                return Some(BlueprintRecipe { ingredients }.with_credits(credits, self.credits));
+                return Some(BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(credits, self.credits));
             }
         }
 
@@ -621,7 +630,7 @@ impl<'a> BlueprintRecipes<'a> {
                 owned: part.path.map(|_| part.owned),
             })
             .collect();
-        let recipe = BlueprintRecipe { ingredients }.with_credits(recipe.credits, self.credits);
+        let recipe = BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(recipe.credits, self.credits);
         (!recipe.ingredients.is_empty()).then_some(recipe)
     }
 }
@@ -906,6 +915,41 @@ mod tests {
         assert_eq!(sub.ingredients[1].name, "Credits");
         assert_eq!(sub.ingredients[1].needed, 15000);
         assert_eq!(sub.readiness(), BlueprintReadiness::Missing);
+    }
+
+    #[test]
+    fn catalog_blueprints_include_non_masterables_and_mastery_gates() {
+        let index = ItemIndex::build(&[
+            ("Resources".into(), br#"[
+                {"uniqueName":"/Fieldron","name":"Fieldron","buildPrice":15000,
+                 "components":[{"uniqueName":"/FieldronBlueprint"},{"uniqueName":"/Ferrite","itemCount":5}]},
+                {"uniqueName":"/Ferrite","name":"Ferrite","imageName":"ferrite.png"}
+            ]"#.to_vec()),
+            ("Primary".into(), br#"[
+                {"uniqueName":"/Rifle","name":"Rifle","masterable":true,"masteryReq":8,"buildPrice":1000,
+                 "components":[{"uniqueName":"/RifleBlueprint"},{"uniqueName":"/Ferrite","itemCount":2}]}
+            ]"#.to_vec()),
+            ("Components".into(), br#"[
+                {"uniqueName":"/FieldronBlueprint","name":"Blueprint"},
+                {"uniqueName":"/RifleBlueprint","name":"Blueprint"}
+            ]"#.to_vec()),
+        ]);
+        let wiki = WikiData::default();
+        let mut current = Flat::from([
+            (("MiscItems".into(), "/Ferrite".into()), 5),
+            ((CURRENCY.into(), "RegularCredits".into()), 15000),
+        ]);
+        let recipes = BlueprintRecipes::new(&index, &wiki, &current);
+        let fieldron = recipes.recipe("/FieldronBlueprint").unwrap();
+        assert_eq!(fieldron.ingredients.len(), 2);
+        assert_eq!(fieldron.ingredients[0].image.as_deref(), Some("ferrite.png"));
+        assert_eq!(fieldron.readiness(), BlueprintReadiness::Buildable);
+        assert_eq!(recipes.readiness("/RifleBlueprint"), BlueprintReadiness::Unknown);
+        let rank = (ACCOUNT.into(), "PlayerLevel".into());
+        current.insert(rank.clone(), 5);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/RifleBlueprint"), BlueprintReadiness::RankLocked);
+        current.insert(rank, 8);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/RifleBlueprint"), BlueprintReadiness::Buildable);
     }
 
     #[test]

@@ -5,7 +5,7 @@
   import { hideOnError, imageUrl } from "$lib/format";
 
   type Ingredient = { name: string; image: string | null; needed: number; owned: number | null };
-  type Recipe = { ingredients: Ingredient[] };
+  type Recipe = { ingredients: Ingredient[]; required_rank: number; player_rank: number | null };
 
   let { path }: { path: string } = $props();
   let recipe = $state<Recipe | null>(null);
@@ -45,6 +45,9 @@
   {:else if failed}
     <p role="status">Couldn't load ingredients</p>
   {:else if recipe}
+    {#if recipe.required_rank > 0 && (recipe.player_rank === null || recipe.player_rank < recipe.required_rank)}
+      <p class="rank">Requires Mastery Rank {recipe.required_rank}{#if recipe.player_rank !== null} · Yours {recipe.player_rank}{/if}</p>
+    {/if}
     <table aria-label="Ingredients for one craft">
       <colgroup><col class="ingredient-column" /><col /></colgroup>
       <thead>
@@ -94,6 +97,8 @@
     font-size: 14px;
     font-weight: 600;
   }
+
+  .rank { margin: 0 0 8px; }
 
   table {
     width: 100%;
