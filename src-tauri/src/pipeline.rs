@@ -161,7 +161,7 @@ fn watch(app: AppHandle) {
     shared.status.lock().unwrap().log_path = Some(log_path.display().to_string());
     // The current log may already hold a login from before the app started.
     if let Some(name) = last_login_name(&log_path) {
-        remember_login(&app, &shared, name, true);
+        *shared.login_name.lock().unwrap() = Some(name);
     }
     let mut tail = LogTail::from_end(&log_path);
     eprintln!("[trigger] watching {}", log_path.display());
@@ -217,7 +217,7 @@ fn on_line(app: &AppHandle, shared: &Shared, line: &str) {
     crate::overlay::on_log_line(line);
     let Some(event) = parse_line(line) else { return };
     if let LogEvent::LoggedIn { name } = &event {
-        remember_login(app, shared, name.clone(), false);
+        *shared.login_name.lock().unwrap() = Some(name.clone());
         eprintln!("[trigger] LoggedIn");
     } else {
         eprintln!("[trigger] {event:?}");
@@ -282,7 +282,7 @@ fn capture_once(app: &AppHandle, shared: &Shared, scope: Scope) -> Result<Captur
 
     let saved_to = save_snapshot(app, &snapshot)?;
     let captured_at_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    store_capture(app, shared, &snapshot.bytes, captured_at_ms as i64);
+    store_capture(app, shared, &snapshot.bytes, captured_at_ms as i64)?;
     let summary = CaptureSummary {
         captured_at_ms,
         bytes: snapshot.bytes.len(),
@@ -304,49 +304,21 @@ fn capture_once(app: &AppHandle, shared: &Shared, scope: Scope) -> Result<Captur
     Ok(summary)
 }
 
-/// Keeps the name from a "Logged in" line until the next capture says which account it belongs to.
-/// At startup (`for_latest`), the name from the current log is also saved for the latest account
-/// if it doesn't have one yet, so it shows without waiting for a new capture.
-fn remember_login(app: &AppHandle, shared: &Shared, name: String, for_latest: bool) {
-    if for_latest {
-        if let Some(store) = shared.store.lock().unwrap().as_ref() {
-            if let Ok(Some(account)) = store.latest_account() {
-                if store.account_name(&account).ok().flatten().is_none() {
-                    let _ = store.set_account_name(&account, &name);
-                    let _ = app.emit("inventory-updated", ());
-                }
-            }
-        }
-    }
-    *shared.login_name.lock().unwrap() = Some(name);
-}
-
-/// Translate + Update: parse the capture, store what changed, and tell the UI to refresh.
-/// Problems here are logged, not fatal: the capture itself already succeeded.
-fn store_capture(app: &AppHandle, shared: &Shared, raw: &[u8], captured_at: i64) {
-    let inv = match translate::parse(raw) {
-        Ok(inv) => inv,
-        Err(e) => {
-            eprintln!("[translate] {e}");
-            return;
-        }
-    };
+/// Apply the capture before reporting it as current.
+fn store_capture(app: &AppHandle, shared: &Shared, raw: &[u8], captured_at: i64) -> Result<(), String> {
+    let inv = translate::parse(raw).map_err(|e| format!("Couldn't read inventory: {e}"))?;
     let mut guard = shared.store.lock().unwrap();
-    let Some(store) = guard.as_mut() else { return };
-    if let Some(name) = shared.login_name.lock().unwrap().as_deref() {
-        let _ = store.set_account_name(&inv.account, name);
+    let store = guard.as_mut().ok_or("Inventory database is unavailable")?;
+    let name = shared.login_name.lock().unwrap();
+    match store.apply_capture(&inv, raw, captured_at, name.as_deref()).map_err(|e| format!("Couldn't save inventory: {e}"))? {
+        Outcome::Baseline { .. } => eprintln!("[update] first capture for this account stored as the starting point"),
+        Outcome::Changed { changes, .. } => eprintln!("[update] {} changes stored", changes.len()),
+        Outcome::Unchanged => eprintln!("[update] no changes since the last capture"),
     }
-    match store.apply(&inv, raw, captured_at) {
-        Ok(Outcome::Baseline { .. }) => eprintln!("[update] first capture for this account stored as the starting point"),
-        Ok(Outcome::Changed { changes, .. }) => eprintln!("[update] {} changes stored", changes.len()),
-        Ok(Outcome::Unchanged) => eprintln!("[update] no changes since the last capture"),
-        Err(e) => {
-            eprintln!("[update] {e}");
-            return;
-        }
-    }
+    drop(name);
     drop(guard);
     let _ = app.emit("inventory-updated", ());
+    Ok(())
 }
 
 /// Writes the raw JSON to `<app data>/latest_inventory.json` (via a temp file, so a crash can't leave half a file).

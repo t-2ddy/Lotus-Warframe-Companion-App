@@ -86,6 +86,7 @@ pub fn run() {
             foundry::get_foundry,
             foundry::set_favorite,
             acquisition::get_item_detail,
+            acquisition::get_blueprint_recipe,
             inventory_view::get_inventory,
             market::request_prices,
             market::item_names,

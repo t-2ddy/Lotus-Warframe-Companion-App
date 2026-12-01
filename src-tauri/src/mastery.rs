@@ -624,7 +624,7 @@ pub fn get_mastery(shared: State<'_, Arc<Shared>>) -> Result<MasteryData, String
     let index = shared.items.read().unwrap().clone();
     let nodes = shared.nodes.read().unwrap().clone();
     let guard = shared.store.lock().unwrap();
-    let Some(store) = guard.as_ref() else { return Ok(MasteryData::default()) };
+    let store = guard.as_ref().ok_or("Inventory database is unavailable")?;
     let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
         return Ok(MasteryData::default());
     };

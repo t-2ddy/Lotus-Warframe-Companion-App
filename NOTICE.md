@@ -35,6 +35,9 @@ Digital Extremes' public world state, and the community
 ["Good riven rolls" sheet](https://docs.google.com/spreadsheets/d/1zbaeJBuBn44cbVKzJins_E3hTDpnmvOk8heYN-G8yy8)
 by 44bananas and Xennethkeisere. Each is used within its rate limits, with the app's User-Agent.
 
+Blueprint recipes draw on the Warframe wiki's [Module:Blueprints/data](https://wiki.warframe.com/w/Module:Blueprints/data)
+under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+
 ## Libraries
 
 [Lucide](https://lucide.dev) icons (ISC). The Rust and npm dependencies are listed in

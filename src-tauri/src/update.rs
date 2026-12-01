@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use crate::translate::{diff, Change, Flat, Inventory, OwnedRiven, FLATTEN_VERSION};
 
@@ -87,7 +87,7 @@ pub enum Outcome {
     Baseline { snapshot_id: i64 },
     /// Stored with these changes.
     Changed { snapshot_id: i64, changes: Vec<Change> },
-    /// Identical to the current state; nothing stored.
+    /// Identical flat state; no history snapshot added.
     Unchanged,
 }
 
@@ -147,22 +147,34 @@ impl Store {
     }
 
     /// Compares a capture with the stored state and saves it, all in one transaction.
+    #[cfg(test)]
     pub fn apply(&mut self, inv: &Inventory, raw: &[u8], captured_at: i64) -> Result<Outcome, String> {
-        // Rerolling or ranking a riven changes no flat value, so rivens are saved on every capture.
-        self.save_rivens(&inv.account, &inv.rivens).map_err(|e| e.to_string())?;
+        self.apply_capture(inv, raw, captured_at, None)
+    }
 
+    pub fn apply_capture(&mut self, inv: &Inventory, raw: &[u8], captured_at: i64, name: Option<&str>) -> Result<Outcome, String> {
         let before = self.current(&inv.account).map_err(|e| e.to_string())?;
         // A new flatten version tracks things the stored state doesn't have yet; comparing would
         // report every newly tracked value as a change, so start again from this capture.
         let outdated = self.stored_version(&inv.account).map_err(|e| e.to_string())?.is_some_and(|v| v < FLATTEN_VERSION);
         let baseline = before.is_empty() || outdated;
         let changes = if baseline { Vec::new() } else { diff(&before, &inv.values) };
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        Self::save_rivens(&tx, &inv.account, &inv.rivens).map_err(|e| e.to_string())?;
+        if let Some(name) = name {
+            Self::save_account_name(&tx, &inv.account, name).map_err(|e| e.to_string())?;
+        }
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES ('last_captured_account', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [&inv.account],
+        ).map_err(|e| e.to_string())?;
         if !baseline && changes.is_empty() {
+            tx.commit().map_err(|e| e.to_string())?;
             return Ok(Outcome::Unchanged);
         }
 
         let compressed = zstd::encode_all(raw, 3).map_err(|e| e.to_string())?;
-        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         let snapshot_id = {
             tx.execute(
                 "INSERT INTO snapshots (account, captured_at, size, changes, raw, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -201,16 +213,13 @@ impl Store {
         Ok(if baseline { Outcome::Baseline { snapshot_id } } else { Outcome::Changed { snapshot_id, changes } })
     }
 
-    fn save_rivens(&mut self, account: &str, rivens: &[OwnedRiven]) -> rusqlite::Result<()> {
-        let tx = self.conn.transaction()?;
+    fn save_rivens(tx: &Transaction<'_>, account: &str, rivens: &[OwnedRiven]) -> rusqlite::Result<()> {
         tx.execute("DELETE FROM rivens WHERE account = ?1", [account])?;
-        {
-            let mut put = tx.prepare("INSERT INTO rivens (account, id, item_type, fingerprint) VALUES (?1, ?2, ?3, ?4)")?;
-            for r in rivens {
-                put.execute(params![account, r.id, r.item_type, r.fingerprint])?;
-            }
+        let mut put = tx.prepare("INSERT INTO rivens (account, id, item_type, fingerprint) VALUES (?1, ?2, ?3, ?4)")?;
+        for r in rivens {
+            put.execute(params![account, r.id, r.item_type, r.fingerprint])?;
         }
-        tx.commit()
+        Ok(())
     }
 
     /// The newest stored inventory JSON for an account (decompressed), if any is kept.
@@ -268,8 +277,13 @@ impl Store {
             .optional()
     }
 
-    pub fn set_account_name(&self, account: &str, name: &str) -> rusqlite::Result<()> {
-        self.conn.execute(
+    #[cfg(test)]
+    fn set_account_name(&self, account: &str, name: &str) -> rusqlite::Result<()> {
+        Self::save_account_name(&self.conn, account, name)
+    }
+
+    fn save_account_name(conn: &Connection, account: &str, name: &str) -> rusqlite::Result<()> {
+        conn.execute(
             "INSERT INTO account_names (account, name) VALUES (?1, ?2)
              ON CONFLICT (account) DO UPDATE SET name = ?2",
             [account, name],
@@ -298,6 +312,9 @@ impl Store {
 
     /// The most recently seen account, if any.
     pub fn latest_account(&self) -> rusqlite::Result<Option<String>> {
+        if let Some(account) = self.setting("last_captured_account")? {
+            return Ok(Some(account));
+        }
         self.conn
             .query_row("SELECT account FROM snapshots ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
             .optional()
@@ -498,5 +515,23 @@ mod tests {
         assert!(matches!(store.apply(&other, other_raw, 2).unwrap(), Outcome::Baseline { .. }));
         assert_eq!(store.current(&a.account).unwrap().len(), 2);
         assert_eq!(store.current(&other.account).unwrap().len(), 1);
+        assert_eq!(store.latest_account().unwrap().as_deref(), Some(other.account.as_str()));
+        assert_eq!(store.apply(&a, &raw, 3).unwrap(), Outcome::Unchanged);
+        assert_eq!(store.latest_account().unwrap().as_deref(), Some(a.account.as_str()));
+        let snapshots: i64 = store.conn.query_row("SELECT COUNT(*) FROM snapshots", [], |r| r.get(0)).unwrap();
+        assert_eq!(snapshots, 2);
+    }
+
+    #[test]
+    fn failed_capture_rolls_back_account_metadata() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (a, raw) = inv(100, None);
+        let (b, next_raw) = inv(200, None);
+        store.apply_capture(&a, &raw, 1, Some("Original")).unwrap();
+        store.conn.execute_batch("CREATE TRIGGER reject_snapshot BEFORE INSERT ON snapshots
+            BEGIN SELECT RAISE(ABORT, 'failed snapshot'); END").unwrap();
+        assert!(store.apply_capture(&b, &next_raw, 2, Some("Replacement")).is_err());
+        assert_eq!(store.account_name(&a.account).unwrap().as_deref(), Some("Original"));
+        assert_eq!(store.current(&a.account).unwrap(), a.values);
     }
 }
