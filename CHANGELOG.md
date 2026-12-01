@@ -6,6 +6,7 @@ it's 0.x, anything may still change.
 ## [Unreleased]
 
 ### Added
+- Home: see the current Circuit rewards alongside your collection and plan your weekly picks.
 - Inventory: see which owned blueprints are buildable. Open a blueprint to see the ingredients
   for one craft, including what you own and what's missing.
 

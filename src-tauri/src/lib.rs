@@ -2,6 +2,7 @@ pub mod acquisition;
 pub mod arbitration;
 pub mod capture;
 pub mod ducanator;
+mod circuit;
 pub mod foundry;
 mod gamelog;
 mod images;
@@ -93,6 +94,7 @@ pub fn run() {
             mastery::get_mastery,
             arbitration::get_arbitrations,
             worldstate::get_fissures,
+            circuit::get_circuit,
             stats::get_currency_history,
             rivens::get_rivens,
             riven_data::riven_data_status,

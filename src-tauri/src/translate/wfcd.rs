@@ -345,7 +345,7 @@ const VARIANT_PREFIXES: [&str; 10] = ["mk1-", "prisma ", "rakta ", "sancti ", "s
 const VARIANT_SUFFIXES: [&str; 3] = [" prime", " vandal", " wraith"];
 
 /// A weapon's name without its variant words: "Mk1-Braton", "Braton Vandal" → "braton".
-fn variant_base(name: &str) -> String {
+pub(crate) fn variant_base(name: &str) -> String {
     let mut n = name.to_lowercase();
     if let Some(p) = VARIANT_PREFIXES.iter().find(|p| n.starts_with(*p)) {
         n = n[p.len()..].to_string();
@@ -807,6 +807,10 @@ impl ItemIndex {
     /// own (Felarx, Thalys…).
     pub fn incarnon_capable(&self, name: &str) -> bool {
         NATIVE_INCARNON.contains(&name) || self.genesis.contains(&variant_base(name))
+    }
+
+    pub(crate) fn frame_name_for_code(&self, code: &str) -> Option<&str> {
+        self.frame_codenames.get(code).map(String::as_str)
     }
 
     /// The path of an item by its name ("Orokin Cell"), any case.

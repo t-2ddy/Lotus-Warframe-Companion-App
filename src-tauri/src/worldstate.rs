@@ -1,7 +1,6 @@
 //! Live world state from Digital Extremes' public endpoint (`api.warframe.com/cdn/worldState.php`).
 //!
-//! Only Void Fissures are read for now: `ActiveMissions`, each with a node, a relic tier
-//! (`Modifier`, `VoidT1`–`VoidT6`), activation/expiry times and `Hard: true` for Steel Path.
+//! Reads Void Fissures and the Circuit reward rotation.
 //! The endpoint is CDN-cached for ~10 s; the app fetches at most once a minute, and only while a
 //! page asks (Home polls while it's open).
 
@@ -11,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::circuit::RawRotation;
 use crate::pipeline::Shared;
 use crate::translate::nodes::NodeData;
 
@@ -34,6 +34,8 @@ pub struct Fissure {
 struct RawWorldState {
     #[serde(default)]
     active_missions: Vec<RawMission>,
+    #[serde(default)]
+    endless_xp_schedule: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -53,7 +55,7 @@ struct RawMission {
 
 /// `{"$date": {"$numberLong": "1791398882441"}}`
 #[derive(Deserialize)]
-struct RawDate {
+pub(crate) struct RawDate {
     #[serde(rename = "$date")]
     date: RawLong,
 }
@@ -65,7 +67,7 @@ struct RawLong {
 }
 
 impl RawDate {
-    fn ms(&self) -> i64 {
+    pub(crate) fn ms(&self) -> i64 {
         self.date.number_long.parse().unwrap_or(0)
     }
 }
@@ -73,8 +75,11 @@ impl RawDate {
 /// Parses the fissures out of a world state document.
 pub fn parse_fissures(json: &str) -> Result<Vec<Fissure>, String> {
     let ws: RawWorldState = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    Ok(ws
-        .active_missions
+    Ok(fissures_from(ws.active_missions))
+}
+
+fn fissures_from(missions: Vec<RawMission>) -> Vec<Fissure> {
+    missions
         .into_iter()
         .filter(|m| m.modifier.starts_with("VoidT"))
         .map(|m| Fissure {
@@ -85,7 +90,7 @@ pub fn parse_fissures(json: &str) -> Result<Vec<Fissure>, String> {
             modifier: m.modifier,
             steel_path: m.hard,
         })
-        .collect())
+        .collect()
 }
 
 /// Relic era for a fissure modifier, and its sort order.
@@ -175,26 +180,42 @@ pub fn views(fissures: &[Fissure], nodes: &NodeData) -> Vec<FissureView> {
     out
 }
 
-/// Last download, so repeated requests within [`MIN_INTERVAL`] don't hit the server.
-static CACHE: Mutex<Option<(Instant, Arc<Vec<Fissure>>)>> = Mutex::new(None);
+pub(crate) struct WorldState {
+    fissures: Vec<Fissure>,
+    pub circuit: Vec<RawRotation>,
+}
 
-fn fissures() -> Result<Arc<Vec<Fissure>>, String> {
-    if let Some((at, list)) = CACHE.lock().unwrap().as_ref() {
-        if at.elapsed() < MIN_INTERVAL {
-            return Ok(list.clone());
-        }
-    }
-    let downloaded = download().and_then(|text| parse_fissures(&text));
+#[derive(Default)]
+struct Cache {
+    attempted: Option<Instant>,
+    data: Option<Arc<WorldState>>,
+    error: Option<String>,
+}
+
+static CACHE: Mutex<Cache> = Mutex::new(Cache { attempted: None, data: None, error: None });
+
+pub(crate) fn current() -> Result<Arc<WorldState>, String> {
     let mut cache = CACHE.lock().unwrap();
-    match downloaded {
-        Ok(list) => {
-            let list = Arc::new(list);
-            *cache = Some((Instant::now(), list.clone()));
-            Ok(list)
+    if cache.attempted.is_none_or(|at| at.elapsed() >= MIN_INTERVAL) {
+        let downloaded = download().and_then(|json| {
+            let raw: RawWorldState = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            Ok(WorldState {
+                fissures: fissures_from(raw.active_missions),
+                circuit: raw.endless_xp_schedule.into_iter()
+                    .filter_map(|value| serde_json::from_value(value).ok())
+                    .collect(),
+            })
+        });
+        cache.attempted = Some(Instant::now());
+        match downloaded {
+            Ok(data) => {
+                cache.data = Some(Arc::new(data));
+                cache.error = None;
+            }
+            Err(error) => cache.error = Some(error),
         }
-        // Offline: keep showing the last list (the page drops expired ones).
-        Err(e) => cache.as_ref().map(|(_, l)| l.clone()).ok_or(e),
     }
+    cache.data.clone().ok_or_else(|| cache.error.clone().unwrap_or_default())
 }
 
 fn download() -> Result<String, String> {
@@ -206,8 +227,8 @@ fn download() -> Result<String, String> {
 #[tauri::command]
 pub async fn get_fissures(shared: State<'_, Arc<Shared>>) -> Result<Vec<FissureView>, String> {
     let nodes = shared.nodes.read().unwrap().clone();
-    let list = tauri::async_runtime::spawn_blocking(fissures).await.map_err(|e| e.to_string())??;
-    Ok(views(&list, &nodes))
+    let list = tauri::async_runtime::spawn_blocking(current).await.map_err(|e| e.to_string())??;
+    Ok(views(&list.fissures, &nodes))
 }
 
 #[cfg(test)]
