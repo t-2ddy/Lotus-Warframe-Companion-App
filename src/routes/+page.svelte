@@ -8,6 +8,7 @@
   import Fissures from "$lib/Fissures.svelte";
   import CurrencyCharts from "$lib/CurrencyCharts.svelte";
   import Circuit from "$lib/Circuit.svelte";
+  import { checklistHidden } from "$lib/checklistPrefs.svelte";
   import Checklist from "$lib/Checklist.svelte";
   import type { DailyLimitObservation } from "$lib/DailyLimits.svelte";
 
@@ -244,7 +245,7 @@
   {/if}
 
   <Checklist dailyLimits={overview?.dailyLimits ?? null} />
-  <Circuit />
+  {#if !checklistHidden.circuit}<Circuit />{/if}
 
   <div class="boards">
   <div class="boards-row">

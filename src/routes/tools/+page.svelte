@@ -7,11 +7,12 @@
   import { appUpdate, checkForUpdate, installUpdate } from "$lib/appUpdate.svelte";
   import { onMount } from "svelte";
   import RivenDataStatus from "$lib/RivenDataStatus.svelte";
-  import { checklistHidden, setChecklistHidden, type ChecklistKind } from "$lib/checklistPrefs.svelte";
+  import { checklistHidden, setChecklistHidden, type HomeCard } from "$lib/checklistPrefs.svelte";
 
-  const CHECKLISTS: { kind: ChecklistKind; label: string }[] = [
+  const CHECKLISTS: { kind: HomeCard; label: string }[] = [
     { kind: "daily", label: "Hide daily checklist" },
     { kind: "weekly", label: "Hide weekly checklist" },
+    { kind: "circuit", label: "Hide This week in the Circuit" },
   ];
 
   type Settings = {
@@ -251,9 +252,9 @@
 
   <section class="tool">
     <div class="head">
-      <h2>Home checklists</h2>
+      <h2>Home cards</h2>
     </div>
-    <p>The Daily and Weekly checklists on the Home page. Hidden ones keep their ticks.</p>
+    <p>The Daily and Weekly checklists and the Circuit card on the Home page. Hidden ones keep their ticks and picks.</p>
     {#each CHECKLISTS as c (c.kind)}
       <div class="toggle-row">
         <span>{c.label}</span>
