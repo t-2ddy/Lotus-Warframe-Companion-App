@@ -7,6 +7,12 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.2.1",
+    fixes: [
+      "Home: hide the \"This week in the Circuit\" card from Tools → Home cards. Your picks are kept.",
+    ],
+  },
+  {
     version: "1.2.0",
     fixes: [
       "Home: see your remaining daily Focus and Syndicate Standing, and plan your weekly Circuit picks.",

@@ -5,6 +5,12 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.2.1] — 2026-11-30
+
+### Added
+- Tools: a switch to hide the "This week in the Circuit" card on Home (the "Home checklists"
+  section is now "Home cards"). Hidden, it keeps your picks.
+
 ## [1.2.0] — 2026-11-30
 
 ### Added
@@ -437,7 +443,10 @@ First public beta.
   network errors and an offline banner, opt-in debug logging, and signed auto-updates from
   GitHub Releases.
 
-[Unreleased]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.2.0...v1.2.1
+[1.2.0]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.2...v1.2.0
+[1.1.2]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/t-2ddy/Lotus-Warframe-Companion-App/compare/v1.0.2...v1.0.3
