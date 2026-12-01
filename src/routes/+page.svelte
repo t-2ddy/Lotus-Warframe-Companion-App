@@ -9,12 +9,14 @@
   import CurrencyCharts from "$lib/CurrencyCharts.svelte";
   import Circuit from "$lib/Circuit.svelte";
   import Checklist from "$lib/Checklist.svelte";
+  import type { DailyLimitObservation } from "$lib/DailyLimits.svelte";
 
   type Overview = {
     account: string | null;
     accountName: string | null;
     masteryRank: number | null;
     lastStoredAt: number | null;
+    dailyLimits: DailyLimitObservation | null;
     currencies: { label: string; value: number }[];
   };
 
@@ -241,7 +243,7 @@
     </header>
   {/if}
 
-  <Checklist />
+  <Checklist dailyLimits={overview?.dailyLimits ?? null} />
   <Circuit />
 
   <div class="boards">

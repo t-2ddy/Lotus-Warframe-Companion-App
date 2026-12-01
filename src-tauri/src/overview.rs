@@ -39,6 +39,7 @@ pub struct Overview {
     /// Mastery rank (`PlayerLevel`): 0–30, then 31+ for Legendary 1+.
     pub mastery_rank: Option<i64>,
     pub last_stored_at: Option<i64>,
+    pub daily_limits: Option<crate::daily_limits::DailyLimits>,
     pub snapshots: i64,
     pub known_items: usize,
     pub currencies: Vec<Currency>,
@@ -108,11 +109,13 @@ pub fn get_overview(shared: State<'_, Arc<Shared>>) -> Result<Overview, String> 
 
     let (last_stored_at, snapshots) = store.snapshot_info(&account).map_err(|e| e.to_string())?;
     let account_name = store.account_name(&account).map_err(|e| e.to_string())?;
+    let daily_limits = store.daily_limits(&account, mastery_rank)?;
     Ok(Overview {
         account: Some(account),
         account_name,
         mastery_rank,
         last_stored_at,
+        daily_limits,
         snapshots,
         known_items: index.len(),
         currencies,
