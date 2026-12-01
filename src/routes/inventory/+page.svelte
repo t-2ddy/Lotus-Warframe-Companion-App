@@ -1,8 +1,23 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Check from "@lucide/svelte/icons/check";
+  import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
+  import LockKeyhole from "@lucide/svelte/icons/lock-keyhole";
+  import X from "@lucide/svelte/icons/x";
+  import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
+  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
+
+  const READINESS_LABELS = {
+    buildable: { label: "Ready", description: "Buildable", icon: Check },
+    missing: { label: "Short", description: "Missing items", icon: CircleAlert },
+    rankLocked: { label: "MR lock", description: "Mastery Rank requirement unmet", icon: LockKeyhole },
+    unknown: { label: "Unknown", description: "Unknown", icon: CircleQuestionMark },
+  };
 
   type Tile = {
     path: string;
@@ -14,6 +29,7 @@
     count: number;
     kind: string;
     prime: boolean;
+    readiness?: keyof typeof READINESS_LABELS;
     builds: "warframe" | "weapon" | "companion" | "other";
   };
 
@@ -173,6 +189,14 @@
 
   let data = $state<InventoryData | null>(null);
   let tab = $state<TabId>("parts");
+  let detailPath = $state<string | null>(null);
+  let inventoryWidth = $state(0);
+  let inventoryView: HTMLDivElement;
+  let detailClose = $state<HTMLButtonElement>();
+  let selectedTile: HTMLButtonElement | null = null;
+  let browseScroll = 0;
+  // Leave room for two 176px tiles, a 320px pane, and their gaps.
+  const compactDetails = $derived(inventoryWidth < 700);
   let search = $state("");
   let sort = $state<"name" | "amount">("name");
 
@@ -191,10 +215,24 @@
 
   let expanded = $state<Record<string, boolean>>({});
 
-  const load = () =>
-    invoke<InventoryData>("get_inventory")
-      .then((d) => (data = d))
-      .catch(() => {});
+  let loadFailed = $state(false);
+  let loading = $state(true);
+  let inventoryRequest = 0;
+
+  async function load() {
+    const request = ++inventoryRequest;
+    loading = true;
+    try {
+      const inventory = await invoke<InventoryData>("get_inventory");
+      if (request !== inventoryRequest) return;
+      data = inventory;
+      loadFailed = false;
+    } catch {
+      if (request === inventoryRequest) loadFailed = true;
+    } finally {
+      if (request === inventoryRequest) loading = false;
+    }
+  }
 
   onMount(() => {
     load();
@@ -323,6 +361,37 @@
     sorted((data?.misc ?? []).filter((m) => matchesSearch(m.name) && (!miscType || m.kind === miscType))),
   );
 
+  const selectedPart = $derived(tab === "parts" ? parts.find((part) => part.path === detailPath) : undefined);
+  const showDetailsOnly = $derived(compactDetails && selectedPart !== undefined);
+
+  $effect(() => {
+    if (detailPath !== null && !selectedPart) detailPath = null;
+  });
+
+  async function openDetails(path: string, tile: HTMLButtonElement) {
+    if (detailPath === path) return closeDetails();
+    if (!selectedPart) browseScroll = inventoryView.closest("main")?.scrollTop ?? 0;
+    selectedTile = tile;
+    detailPath = path;
+    await tick();
+    if (compactDetails) {
+      inventoryView.closest("main")?.scrollTo(0, 0);
+      detailClose?.focus({ preventScroll: true });
+    } else {
+      tile.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  async function closeDetails() {
+    const restoreScroll = showDetailsOnly;
+    detailPath = null;
+    await tick();
+    if (restoreScroll) inventoryView.closest("main")?.scrollTo(0, browseScroll);
+    else selectedTile?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    selectedTile?.focus({ preventScroll: true });
+    selectedTile = null;
+  }
+
   const counts = $derived({ parts: parts.length, sets: sets.length, relics: relics.length, mods: mods.length, arcanes: arcanes.length, misc: misc.length });
 
   const kinds = (list: { kind: string }[] = []) => [...new Set(list.map((i) => i.kind))].sort();
@@ -408,6 +477,8 @@
   </span>
 {/snippet}
 
+<div bind:this={inventoryView} bind:clientWidth={inventoryWidth}>
+<div hidden={showDetailsOnly}>
 <div class="toolbar">
   <div class="tabs" role="tablist">
     {#each TABS as t}
@@ -452,6 +523,7 @@
     {@render select("Type", miscTypes, miscType, (v) => (miscType = v))}
   {/if}
 </div>
+</div>
 
 {#snippet sortIcon(active: boolean, desc: boolean)}
   <!-- Both arrows always show (faint), so the column reads as sortable; the active direction lights up. -->
@@ -472,8 +544,11 @@
   {/if}
 {/snippet}
 
+{#if loadFailed}
+  <DataLoadNotice label="inventory" stale={data !== null} {loading} retry={load} />
+{/if}
 {#if !data}
-  <p class="empty">Loading…</p>
+  {#if !loadFailed}<p class="muted" role="status">Loading inventory…</p>{/if}
 {:else if tab === "sets"}
   <table class="relics sets">
     <thead>
@@ -679,22 +754,70 @@
     {/each}
   </div>
 {:else}
-  <div class="grid small">
-    {#each tab === "parts" ? parts : misc as p (p.path)}
-      <article class="tile" title={p.name}>
-        <span class="amount">×{compact(p.count)}</span>
-        <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
-        <h3>{p.name}</h3>
-        <div class="meta">
-          <span>{p.kind}</span>
-          {#if tab === "parts" && p.prime}<span class="prime">Prime</span>{/if}
+  <div class="inventory-results" class:split={selectedPart && !compactDetails}>
+    <div class="grid small" class:parts-grid={tab === "parts"} hidden={showDetailsOnly}>
+      {#each (tab === "parts" ? parts : misc) as p (p.path)}
+        {@const selected = p.path === selectedPart?.path}
+        {@const readiness = tab === "parts" && p.kind === "Blueprint" ? p.readiness ?? "unknown" : null}
+        {@const status = readiness ? READINESS_LABELS[readiness] : null}
+        <article class="tile" class:detail-selected={selected} title={tab === "misc" ? p.name : undefined}>
+          <span class="amount">×{compact(p.count)}</span>
+          <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
+          <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
+          <div class="meta" class:parts-meta={tab === "parts"}>
+            <span>{p.kind}</span>
+            {#if status}
+              <span class="build-status" class:buildable={readiness === "buildable"} class:short={readiness === "missing"}>
+                <status.icon size={14} strokeWidth={1.75} aria-hidden="true" />
+                {status.label}
+              </span>
+            {/if}
+          </div>
+          {#if tab === "parts"}
+            <button
+              class="tile-action"
+              type="button"
+              title={p.name}
+              aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status.description}` : ""}`}
+              aria-pressed={selected}
+              aria-controls={selected ? "inventory-item-details" : undefined}
+              onclick={(event) => openDetails(p.path, event.currentTarget)}
+            ></button>
+          {/if}
+        </article>
+      {:else}
+        <p class="empty">Nothing matches.</p>
+      {/each}
+    </div>
+    {#if selectedPart}
+      <section class="item-details" id="inventory-item-details" aria-labelledby="inventory-item-name">
+        <div class="detail-content">
+          <button class="detail-close" class:back={compactDetails} type="button" bind:this={detailClose} onclick={closeDetails}
+            aria-label={compactDetails ? undefined : "Close item details"}>
+            {#if compactDetails}
+              <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back to Inventory
+            {:else}
+              <X size={16} strokeWidth={1.5} aria-hidden="true" />
+            {/if}
+          </button>
+          <header class="detail-header">
+            <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
+            <div>
+              <h2 id="inventory-item-name">{selectedPart.name}</h2>
+              <p>{selectedPart.count.toLocaleString()} owned</p>
+            </div>
+          </header>
+          {#if selectedPart.kind === "Blueprint"}
+            {#key selectedPart.path}
+              <BlueprintIngredients path={selectedPart.path} />
+            {/key}
+          {/if}
         </div>
-      </article>
-    {:else}
-      <p class="empty">Nothing matches.</p>
-    {/each}
+      </section>
+    {/if}
   </div>
 {/if}
+</div>
 
 <style>
   .build-plans-link {
@@ -723,34 +846,30 @@
     align-items: center;
   }
 
-  /* Each filter is its own labelled panel, spaced well apart from the next. */
   .filters {
-    gap: 16px 28px;
-    margin: 4px 0 20px;
-    padding-bottom: 18px;
+    gap: 8px 12px;
+    margin: 4px 0 16px;
+    padding-bottom: 12px;
     border-bottom: 1px solid var(--line);
   }
 
   .filter-group {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--surface);
+    gap: 8px;
+    padding: 4px 8px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: 6px;
   }
 
   .filter-label {
     font-size: 12px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
     color: var(--muted);
   }
 
   .chip-group {
-    gap: 6px;
+    gap: 4px;
   }
 
   .filter-group select {
@@ -777,8 +896,7 @@
     border-color: var(--line-strong);
   }
 
-  .tabs button.active,
-  .chip-group button.selected {
+  .tabs button.active {
     background: var(--accent);
     border-color: var(--accent);
     color: white;
@@ -786,9 +904,20 @@
   }
 
   .chip-group button {
-    padding: 5px 12px;
+    padding: 4px 8px;
     font-size: 13px;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .chip-group button:hover {
+    background: var(--surface-hover);
+  }
+
+  .chip-group button.selected {
     background: var(--surface-2);
+    border-color: var(--line-strong);
+    font-weight: 600;
   }
 
   .count {
@@ -853,6 +982,30 @@
 
   .tile:hover {
     border-color: var(--line-strong);
+  }
+
+  .tile.detail-selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+  }
+
+  .tile-action {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .tile-action:hover {
+    background: transparent;
+  }
+
+  .tile-action:focus-visible, .detail-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .amount {
@@ -923,6 +1076,45 @@
     overflow: hidden;
   }
 
+  .grid.small.parts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(176px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
+  }
+
+  .grid.small.parts-grid .tile {
+    padding: 8px 12px 12px;
+    gap: 4px;
+    text-align: left;
+  }
+
+  .grid.small.parts-grid .tile-image {
+    width: 104px;
+    height: 104px;
+  }
+
+  .parts-grid .amount {
+    top: 12px;
+    right: 12px;
+    padding: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .parts-title {
+    display: grid;
+    align-items: end;
+    width: 100%;
+    min-height: 36px;
+  }
+
+  .parts-title h3 {
+    font-size: 14px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
   .meta {
     display: flex;
     flex-wrap: wrap;
@@ -932,13 +1124,135 @@
     color: var(--muted);
   }
 
-  .ranks {
-    font-size: 14px;
+  .grid[hidden] {
+    display: none;
   }
 
-  .prime {
-    color: var(--gold);
+  .parts-meta {
+    align-self: stretch;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .build-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  .build-status.buildable {
+    color: color-mix(in srgb, var(--good) 75%, var(--text));
+  }
+
+  .build-status.short {
+    color: color-mix(in srgb, var(--bad) 70%, var(--text));
+  }
+
+  .inventory-results.split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .item-details {
+    min-width: 0;
+  }
+
+  .detail-content {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .split .item-details {
+    align-self: stretch;
+    border-left: 1px solid var(--line);
+  }
+
+  .split .detail-content {
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 120px);
+    padding: 8px 12px 16px 16px;
+    overflow: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .detail-header {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+  }
+
+  .split .detail-header {
+    padding-right: 24px;
+  }
+
+  .detail-header .tile-image {
+    width: 64px;
+    height: 64px;
+  }
+
+  .detail-header h2 {
+    margin: 0;
+    font-size: 16px;
     font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-header p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .detail-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 28px;
+    min-width: 28px;
+    padding: 4px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .detail-close:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .detail-close.back {
+    position: static;
+    justify-self: start;
+    padding-inline: 8px;
+    margin-left: -8px;
+  }
+
+  .ranks {
+    font-size: 14px;
   }
 
   /* Rarity colours (mods, arcanes, relic rewards) */

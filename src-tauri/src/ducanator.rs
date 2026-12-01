@@ -286,7 +286,7 @@ fn download(url: &str, to: &std::path::Path) -> Result<(), String> {
     let bytes = match market::get(url) {
         Ok(b) => b,
         Err(FetchError::NotFound) => return Err(format!("{url}: not found")),
-        Err(FetchError::Retry(e)) => return Err(e),
+        Err(FetchError::Retry(e) | FetchError::Cooldown(e)) => return Err(e),
     };
     let tmp = to.with_extension("json.tmp");
     std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
