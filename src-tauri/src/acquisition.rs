@@ -20,7 +20,7 @@ use crate::pipeline::Shared;
 use crate::translate::lua::{parse_module, Lua};
 use crate::translate::nodes::MAX_AGE;
 use crate::translate::wfcd::Drop;
-use crate::translate::{Flat, ItemIndex};
+use crate::translate::{Flat, ItemIndex, Masterable, ACCOUNT, CURRENCY};
 
 const WIKI_URL: &str = "https://wiki.warframe.com/w/Module:";
 /// (module, cache file name)
@@ -463,6 +463,10 @@ fn part_recipe(index: &ItemIndex, wiki: &WikiData, owned: &HashMap<String, i64>,
             p.get("Cost")?
         }
     };
+    wiki_recipe(index, owned, entry)
+}
+
+fn wiki_recipe(index: &ItemIndex, owned: &HashMap<String, i64>, entry: &Lua) -> Option<Recipe> {
     let ingredients: Vec<Ingredient> = entry
         .get("Parts")?
         .list()
@@ -485,6 +489,150 @@ fn part_recipe(index: &ItemIndex, wiki: &WikiData, owned: &HashMap<String, i64>,
         })
         .collect();
     Some(Recipe { credits: entry.n("Credits").unwrap_or(0), time: entry.n("Time").unwrap_or(0), ingredients })
+}
+
+#[derive(Debug, Serialize)]
+pub struct BlueprintRecipe {
+    ingredients: Vec<BlueprintIngredient>,
+    required_rank: u32,
+    player_rank: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BlueprintIngredient {
+    name: String,
+    image: Option<String>,
+    needed: i64,
+    owned: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlueprintReadiness {
+    Buildable,
+    Missing,
+    RankLocked,
+    Unknown,
+}
+
+impl BlueprintRecipe {
+    fn readiness(&self) -> BlueprintReadiness {
+        if self.ingredients.iter().any(|part| part.owned.is_some_and(|owned| owned < part.needed)) {
+            BlueprintReadiness::Missing
+        } else if self.player_rank.is_some_and(|rank| rank < i64::from(self.required_rank)) {
+            BlueprintReadiness::RankLocked
+        } else if (self.required_rank > 0 && self.player_rank.is_none()) || self.ingredients.is_empty() || self.ingredients.iter().any(|part| part.owned.is_none()) {
+            BlueprintReadiness::Unknown
+        } else {
+            BlueprintReadiness::Buildable
+        }
+    }
+
+    fn with_credits(mut self, cost: i64, balance: Option<i64>) -> Self {
+        if cost > 0 {
+            self.ingredients.push(BlueprintIngredient { name: "Credits".into(), image: None, needed: cost, owned: balance });
+        }
+        self
+    }
+}
+
+/// Look up one recipe or summarize a whole inventory using the same ownership counts.
+pub(crate) struct BlueprintRecipes<'a> {
+    index: &'a ItemIndex,
+    wiki: &'a WikiData,
+    owned: HashMap<String, i64>,
+    credits: Option<i64>,
+    player_rank: Option<i64>,
+    parents: HashMap<String, Vec<&'a Masterable>>,
+}
+
+impl<'a> BlueprintRecipes<'a> {
+    pub fn new(index: &'a ItemIndex, wiki: &'a WikiData, current: &Flat) -> Self {
+        let mut owned = foundry::totals(current, &PART_SECTIONS);
+        for ((section, path), &count) in current {
+            if section == "Consumables" {
+                *owned.entry(path.clone()).or_default() += count;
+            }
+        }
+        let mut parents: HashMap<String, Vec<&Masterable>> = HashMap::new();
+        for item in index.masterables() {
+            for part in &item.parts {
+                parents.entry(part.path.clone()).or_default().push(item);
+                if let Some(blueprint) = foundry::blueprint_of(&part.path) {
+                    parents.entry(blueprint).or_default().push(item);
+                }
+            }
+        }
+        Self {
+            index, wiki, owned, parents,
+            credits: current.get(&(CURRENCY.into(), "RegularCredits".into())).copied(),
+            player_rank: current.get(&(ACCOUNT.into(), "PlayerLevel".into())).copied(),
+        }
+    }
+
+    pub fn readiness(&self, path: &str) -> BlueprintReadiness {
+        self.recipe(path).map_or(BlueprintReadiness::Unknown, |recipe| recipe.readiness())
+    }
+
+    fn recipe(&self, path: &str) -> Option<BlueprintRecipe> {
+        let index = self.index;
+        let wiki = self.wiki;
+        let blueprint = index.display_name(path);
+        let name = blueprint.strip_suffix(" Blueprint")?;
+        let candidates = self.parents.get(path).map_or(&[][..], Vec::as_slice);
+
+        let product = index.blueprint_product(path, name);
+        let required_rank = product.map_or(0, |(_, _, rank)| rank);
+        if let Some((product_path, parts, _)) = product {
+            let ingredients: Vec<_> = parts
+                .iter()
+                .filter(|part| part.path != path)
+                .map(|part| BlueprintIngredient {
+                    name: index.display_name(&part.path),
+                    image: index.get(&part.path).and_then(|item| item.image.clone()),
+                    needed: i64::from(part.count),
+                    owned: Some(self.owned.get(&part.path).copied().unwrap_or(0)),
+                })
+                .collect();
+            if !ingredients.is_empty() {
+                let credits = index.build_of(product_path).map_or(0, |build| build.credits);
+                let credits = if credits > 0 { credits } else { wiki.blueprints.get(name).and_then(|entry| entry.n("Credits")).unwrap_or(0) };
+                return Some(BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(credits, self.credits));
+            }
+        }
+
+        let recipe = wiki.blueprints.get(name).and_then(|entry| wiki_recipe(index, &self.owned, entry)).or_else(|| {
+            // Some component costs only appear in the finished item's wiki entry.
+            let target = index.unlisted_blueprint_target(path);
+            let stem = path.strip_suffix("Blueprint");
+            candidates.iter().copied()
+                .chain(target.into_iter().flat_map(|target| self.parents.get(target).into_iter().flatten().copied()))
+                .find_map(|item| {
+                    let related = item.parts.iter().any(|part| {
+                        Some(part.path.as_str()) == target
+                            || stem.is_some_and(|stem| part.path.strip_suffix("Component") == Some(stem))
+                    });
+                    if !related {
+                        return None;
+                    }
+                    let parent = index.display_name(&item.path);
+                    let short = name.strip_prefix(&format!("{parent} "))?;
+                    part_recipe(index, wiki, &self.owned, &parent, short)
+                })
+        })?;
+        let ingredients = recipe
+            .ingredients
+            .into_iter()
+            .map(|part| BlueprintIngredient {
+                name: part.name,
+                image: part.image,
+                needed: part.needed,
+                owned: part.path.map(|_| part.owned),
+            })
+            .collect();
+        let recipe = BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(recipe.credits, self.credits);
+        (!recipe.ingredients.is_empty()).then_some(recipe)
+    }
 }
 
 fn market_blueprint(credits: i64) -> Source {
@@ -591,18 +739,28 @@ fn market_item(platinum: i64) -> Source {
     Source { cost: Some(format!("{} Platinum", group(platinum))), link: Some("Market".to_string()), ..source("market", "Market", "Built, ready to use") }
 }
 
+fn current_inventory(shared: &Shared) -> Result<Flat, String> {
+    let guard = shared.store.lock().unwrap();
+    match guard.as_ref().map(|s| s.latest_account().map(|a| (s, a))) {
+        Some(Ok((s, Some(a)))) => s.current(&a).map_err(|e| e.to_string()),
+        _ => Ok(Flat::new()),
+    }
+}
+
 #[tauri::command]
 pub fn get_item_detail(shared: State<'_, Arc<Shared>>, path: String) -> Result<ItemDetail, String> {
     let index = shared.items.read().unwrap().clone();
     let wiki = shared.wiki.read().unwrap().clone();
-    let current = {
-        let guard = shared.store.lock().unwrap();
-        match guard.as_ref().map(|s| s.latest_account().map(|a| (s, a))) {
-            Some(Ok((s, Some(a)))) => s.current(&a).map_err(|e| e.to_string())?,
-            _ => Flat::new(),
-        }
-    };
+    let current = current_inventory(&shared)?;
     detail(&index, &wiki, &current, &path).ok_or_else(|| format!("unknown item {path}"))
+}
+
+#[tauri::command]
+pub fn get_blueprint_recipe(shared: State<'_, Arc<Shared>>, path: String) -> Result<Option<BlueprintRecipe>, String> {
+    let index = shared.items.read().unwrap().clone();
+    let wiki = shared.wiki.read().unwrap().clone();
+    let current = current_inventory(&shared)?;
+    Ok(BlueprintRecipes::new(&index, &wiki, &current).recipe(&path))
 }
 
 #[cfg(test)]
@@ -713,13 +871,13 @@ mod tests {
                 "Components".into(),
                 format!(
                     r#"[{{"uniqueName":"{wr}Blueprint","name":"Blueprint"}},
-                    {{"uniqueName":"{wr}ChassisComponent","name":"Chassis","drops":[{{"location":"Europa/Naamah (Assassination)","chance":38.72}}]}}]"#
+                    {{"uniqueName":"{wr}ChassisComponent","name":"Chassis","imageName":"chassis.png","drops":[{{"location":"Europa/Naamah (Assassination)","chance":38.72}}]}}]"#
                 )
                 .into_bytes(),
             ),
             (
                 "Resources".into(),
-                br#"[{"uniqueName":"/Lotus/Types/Items/MiscItems/OrokinCell","name":"Orokin Cell"},{"uniqueName":"/Ferrite","name":"Ferrite"}]"#.to_vec(),
+                br#"[{"uniqueName":"/Lotus/Types/Items/MiscItems/OrokinCell","name":"Orokin Cell"},{"uniqueName":"/Ferrite","name":"Ferrite","imageName":"ferrite.png"}]"#.to_vec(),
             ),
         ]);
         let wiki = WikiData::parse(
@@ -728,7 +886,8 @@ mod tests {
             None,
             None,
         );
-        let raw = r#"{"MiscItems":[{"ItemType":"/Ferrite","ItemCount":400}]}"#;
+        let raw = format!(r#"{{"MiscItems":[{{"ItemType":"/Ferrite","ItemCount":400}}],
+            "Recipes":[{{"ItemType":"{wr}Blueprint","ItemCount":1}},{{"ItemType":"{wr}ChassisBlueprint","ItemCount":2}}]}}"#);
         let current = parse(raw.as_bytes()).unwrap().values;
         let d = detail(&index, &wiki, &current, "/Nova").unwrap();
         assert_eq!(d.sources[0].cost.as_deref(), Some("375 Platinum"));
@@ -741,5 +900,91 @@ mod tests {
         assert_eq!((chassis.sources[0].kind, chassis.sources[0].place.as_str()), ("mission", "Naamah"));
         let sub = chassis.recipe.as_ref().unwrap();
         assert_eq!((sub.credits, sub.ingredients[0].name.as_str(), sub.ingredients[0].needed, sub.ingredients[0].owned), (15000, "Ferrite", 1000, 400));
+
+        let main = BlueprintRecipes::new(&index, &wiki, &current).recipe(&format!("{wr}Blueprint")).unwrap();
+        assert_eq!(main.ingredients.len(), 3, "two materials plus Credits, with the blueprint itself omitted");
+        let chassis = &main.ingredients[0];
+        assert_eq!((chassis.name.as_str(), chassis.needed, chassis.owned), ("Nova Chassis", 1, Some(0)));
+        assert_eq!(chassis.image.as_deref(), Some("chassis.png"));
+
+        let sub = BlueprintRecipes::new(&index, &wiki, &current).recipe(&format!("{wr}ChassisBlueprint")).unwrap();
+        assert_eq!(sub.ingredients.len(), 2);
+        let ferrite = &sub.ingredients[0];
+        assert_eq!((ferrite.name.as_str(), ferrite.needed, ferrite.owned), ("Ferrite", 1000, Some(400)));
+        assert_eq!(ferrite.image.as_deref(), Some("ferrite.png"));
+        assert_eq!(sub.ingredients[1].name, "Credits");
+        assert_eq!(sub.ingredients[1].needed, 15000);
+        assert_eq!(sub.readiness(), BlueprintReadiness::Missing);
+    }
+
+    #[test]
+    fn catalog_blueprints_include_non_masterables_and_mastery_gates() {
+        let index = ItemIndex::build(&[
+            ("Resources".into(), br#"[
+                {"uniqueName":"/Fieldron","name":"Fieldron","buildPrice":15000,
+                 "components":[{"uniqueName":"/FieldronBlueprint"},{"uniqueName":"/Ferrite","itemCount":5}]},
+                {"uniqueName":"/Ferrite","name":"Ferrite","imageName":"ferrite.png"}
+            ]"#.to_vec()),
+            ("Primary".into(), br#"[
+                {"uniqueName":"/Rifle","name":"Rifle","masterable":true,"masteryReq":8,"buildPrice":1000,
+                 "components":[{"uniqueName":"/RifleBlueprint"},{"uniqueName":"/Ferrite","itemCount":2}]}
+            ]"#.to_vec()),
+            ("Components".into(), br#"[
+                {"uniqueName":"/FieldronBlueprint","name":"Blueprint"},
+                {"uniqueName":"/RifleBlueprint","name":"Blueprint"}
+            ]"#.to_vec()),
+        ]);
+        let wiki = WikiData::default();
+        let mut current = Flat::from([
+            (("MiscItems".into(), "/Ferrite".into()), 5),
+            ((CURRENCY.into(), "RegularCredits".into()), 15000),
+        ]);
+        let recipes = BlueprintRecipes::new(&index, &wiki, &current);
+        let fieldron = recipes.recipe("/FieldronBlueprint").unwrap();
+        assert_eq!(fieldron.ingredients.len(), 2);
+        assert_eq!(fieldron.ingredients[0].image.as_deref(), Some("ferrite.png"));
+        assert_eq!(fieldron.readiness(), BlueprintReadiness::Buildable);
+        assert_eq!(recipes.readiness("/RifleBlueprint"), BlueprintReadiness::Unknown);
+        let rank = (ACCOUNT.into(), "PlayerLevel".into());
+        current.insert(rank.clone(), 5);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/RifleBlueprint"), BlueprintReadiness::RankLocked);
+        current.insert(rank, 8);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/RifleBlueprint"), BlueprintReadiness::Buildable);
+    }
+
+    #[test]
+    fn readiness_accounts_for_credit_balance() {
+        let index = ItemIndex::build(&[("Resources".into(), br#"[
+            {"uniqueName":"/FormaBlueprint","name":"Forma Blueprint"},
+            {"uniqueName":"/Ferrite","name":"Ferrite"}]"#.to_vec())]);
+        let wiki = WikiData::parse(Some(r#"return { Blueprints = { Forma = { Credits = 500, Parts = {
+            { Count = 100, Name = "Ferrite" }
+        } } } }"#), None, None);
+        let mut current = Flat::from([(("MiscItems".into(), "/Ferrite".into()), 100)]);
+        let credit_key = (CURRENCY.into(), "RegularCredits".into());
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/FormaBlueprint"), BlueprintReadiness::Unknown);
+        current.insert(credit_key.clone(), 499);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/FormaBlueprint"), BlueprintReadiness::Missing);
+        current.insert(credit_key, 500);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/FormaBlueprint"), BlueprintReadiness::Buildable);
+    }
+
+    #[test]
+    fn non_masterable_blueprint_recipe_keeps_unknown_ownership_distinct() {
+        let index = ItemIndex::build(&[("Resources".into(), br#"[
+            {"uniqueName":"/FormaBlueprint","name":"Forma Blueprint"},
+            {"uniqueName":"/Ferrite","name":"Ferrite"}]"#.to_vec())]);
+        let wiki = WikiData::parse(Some(r#"return { Blueprints = { Forma = { Parts = {
+            { Count = 100, Name = "Ferrite" }, { Count = 1, Name = "Unindexed Resource" }
+        } } } }"#), None, None);
+        let current = Flat::new();
+        let recipe = BlueprintRecipes::new(&index, &wiki, &current).recipe("/FormaBlueprint").unwrap();
+        assert_eq!(recipe.ingredients[0].owned, Some(0));
+        assert_eq!(recipe.ingredients[1].owned, None);
+        assert_eq!(recipe.readiness(), BlueprintReadiness::Missing, "a confirmed shortage takes priority");
+        let mut current = current;
+        current.insert(("MiscItems".into(), "/Ferrite".into()), 100);
+        assert_eq!(BlueprintRecipes::new(&index, &wiki, &current).readiness("/FormaBlueprint"), BlueprintReadiness::Unknown);
+        assert!(BlueprintRecipes::new(&index, &WikiData::default(), &current).recipe("/FormaBlueprint").is_none());
     }
 }
