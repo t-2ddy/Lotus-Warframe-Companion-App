@@ -147,6 +147,32 @@ fn score(name: &str, results: BTreeMap<String, Result<(), String>>) {
     assert!(new.is_empty(), "{} card(s) that used to work out now fail: {new:?}", new.len());
 }
 
+const SMOKE_LINES: [&str; 4] = [
+    "Torid Crita-acriata",
+    "+198.6% Critical Chance",
+    "+152.1% Critical Damage",
+    "MR 12",
+];
+
+#[test]
+fn synthetic_riven_text() {
+    let lines = SMOKE_LINES.map(str::to_owned);
+    let card = parse_card(&lines).expect("synthetic card parses");
+    let card = consensus(&[card]).expect("synthetic card has consensus");
+    assert_eq!(card.title, SMOKE_LINES[0]);
+    assert_eq!(card.mastery, Some(12));
+    assert_eq!(card.stats.iter().map(|stat| stat.value).collect::<Vec<_>>(), [198.6, 152.1]);
+}
+
+#[test]
+fn windows_ocr_smoke() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/ocr-smoke/synthetic-riven.png");
+    let img = super::ocr::decode_file(&path).expect("tracked smoke image decodes");
+    let lines = super::ocr::read_lines(&img).expect("Windows OCR reads the smoke image");
+    let text = lines.join(" ").to_ascii_lowercase();
+    assert!(text.contains("critical chance") && text.contains("critical damage"), "{lines:?}");
+}
+
 #[test]
 fn text_cases() {
     let Some(cases) = cases() else { return };
