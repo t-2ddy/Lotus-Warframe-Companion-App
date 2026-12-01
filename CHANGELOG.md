@@ -5,6 +5,38 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-11-30
+
+### Changed
+- Mastery Helper: starred items come first in Easy, From relics and With platinum, each
+  group still in the tab's usual order.
+- Inventory: opening a part or blueprint shows a popup like the Foundry's instead of a side panel.
+- Inventory: a blueprint's build status is plain text after its kind ("Blueprint · Ready"),
+  without icons; cards no longer say "Unknown".
+- Inventory: a prime part's popup lists the relics it drops from, with its rarity in each and
+  how many of that relic you own (0 when none).
+- Build Plans is now a side panel on the Inventory page (toggle in the toolbar) instead of its
+  own page. Search finds every craftable item, owned or not; the panel lists the planned items
+  and the resources they need combined.
+- Build Plans: recipes come from the same lookup as the Inventory popup's ingredients, so
+  blueprints like Adra Mutagen and weapon part blueprints (Aeolak Receiver) show their
+  ingredients, and part blueprints can be found in search.
+- Inventory: a "+" on each Parts card adds it to Build Plans. A part adds its item's main
+  blueprint; a blueprint from a set asks whether to add the whole set.
+- Inventory: the tabs, search and sort stick to the top while scrolling; the filter row folds
+  away and the header shrinks, like Mastery Helper's. Cards are larger (5 per row at most).
+- Item popups (Foundry and Inventory) are drawn 15% larger.
+- Foundry: recipe circles grow to fill the space beside the item picture.
+- Inventory → Mods prices: the rarity colour tints the card border instead of a thick left stripe.
+
+### Added
+- Foundry: a recipe's resources list the recommended places to farm them (3–4 missions,
+  best first) instead of raw drop sources, for 33 mission-farmed resources; Kuva lists
+  Arbitrations, weekly vendors, Kuva Siphon/Flood, Taveuni and Tamu.
+
+### Removed
+- Mastery Helper: Prime Targets page.
+
 ## [1.2.1] — 2026-11-30
 
 ### Added

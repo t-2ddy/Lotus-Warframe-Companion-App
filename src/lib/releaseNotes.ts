@@ -7,6 +7,18 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.3.0",
+    fixes: [
+      "Inventory: Build Plans is now a side panel. Search any craftable item and see the resources your plans need combined.",
+      "Inventory: a + on each Parts card adds it to Build Plans; a blueprint from a set can add the whole set.",
+      "Inventory: parts open in a popup like the Foundry's, and prime parts list the relics they drop from.",
+      "Inventory: the tabs and search stay at the top while you scroll, and cards are larger.",
+      "Foundry: resources list the best missions to farm them, and recipe circles are larger.",
+      "Build Plans and blueprint ingredients now find recipes like Adra Mutagen and Aeolak Receiver.",
+      "Mastery Helper: starred items come first in Easy, From relics and With platinum. Prime Targets was removed.",
+    ],
+  },
+  {
     version: "1.2.1",
     fixes: [
       "Home: hide the \"This week in the Circuit\" card from Tools → Home cards. Your picks are kept.",
