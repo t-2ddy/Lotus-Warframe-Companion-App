@@ -7,12 +7,14 @@
   import Fissures from "$lib/Fissures.svelte";
   import CurrencyCharts from "$lib/CurrencyCharts.svelte";
   import Checklist from "$lib/Checklist.svelte";
+  import type { DailyLimitObservation } from "$lib/DailyLimits.svelte";
 
   type Overview = {
     account: string | null;
     accountName: string | null;
     masteryRank: number | null;
     lastStoredAt: number | null;
+    dailyLimits: DailyLimitObservation | null;
     currencies: { label: string; value: number }[];
   };
 
@@ -222,7 +224,7 @@
     </header>
   {/if}
 
-  <Checklist />
+  <Checklist dailyLimits={overview?.dailyLimits ?? null} />
 
   <div class="boards">
   <div class="boards-row">

@@ -5,6 +5,9 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Added
+- Daily checklist: see remaining Focus and Syndicate Standing from your last inventory capture.
+
 ## [1.1.2] — 2026-11-28
 
 ### Fixed

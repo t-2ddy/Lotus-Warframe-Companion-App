@@ -3,6 +3,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import X from "@lucide/svelte/icons/x";
   import Plus from "@lucide/svelte/icons/plus";
+  import DailyLimits, { type DailyLimitObservation } from "$lib/DailyLimits.svelte";
   import { checklistHidden } from "$lib/checklistPrefs.svelte";
 
   // Daily and weekly to-dos, from tipsycontent.com's Warframe checklist
@@ -11,6 +12,8 @@
   // in this browser's storage.
   type Task = { id: string; title: string; description: string };
   type Kind = "daily" | "weekly";
+
+  let { dailyLimits }: { dailyLimits: DailyLimitObservation | null } = $props();
 
   const DAILY: Task[] = [
     { id: "daily-login", title: "Log in", description: "Collect the daily login reward." },
@@ -159,6 +162,9 @@
         <span class="reset muted">resets in {untilText(nextReset(d.kind, now) - now)}</span>
       </button>
       {#if open[d.kind]}
+        {#if d.kind === "daily"}
+          <DailyLimits observation={dailyLimits} resetAt={lastDaily(now)} />
+        {/if}
         <ul>
           {#each shown as t (t.id)}
             {@const checked = isDone(d.kind, t.id)}

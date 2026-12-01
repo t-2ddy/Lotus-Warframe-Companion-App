@@ -11,6 +11,7 @@ pub mod mastery;
 mod net;
 mod overlay;
 mod overview;
+mod daily_limits;
 mod pipeline;
 pub mod riven_data;
 pub mod riven_grades;

@@ -93,6 +93,7 @@ pub struct Inventory {
     pub values: Flat,
     /// Rivens don't fit the flat values (each has its own rolled stats), so they're kept whole.
     pub rivens: Vec<OwnedRiven>,
+    pub daily_limits: crate::daily_limits::Allowances,
 }
 
 /// One unveiled riven (or one being unveiled) from `Upgrades`.
@@ -132,7 +133,12 @@ pub fn parse(bytes: &[u8]) -> Result<Inventory, String> {
     if !doc.is_object() {
         return Err("inventory JSON is not an object".into());
     }
-    Ok(Inventory { account: account_key(&doc), values: flatten(&doc), rivens: rivens(&doc) })
+    Ok(Inventory {
+        account: account_key(&doc),
+        values: flatten(&doc),
+        rivens: rivens(&doc),
+        daily_limits: crate::daily_limits::parse(&doc),
+    })
 }
 
 /// Identifies the Warframe account. The inventory has no plain account ID, but its creation

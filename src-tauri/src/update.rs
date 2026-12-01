@@ -7,6 +7,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::daily_limits::{self, DailyLimits};
 use crate::translate::{diff, Change, Flat, Inventory, OwnedRiven, FLATTEN_VERSION};
 
 /// Raw blobs kept per account; older snapshots keep their change history but drop the blob.
@@ -61,6 +62,11 @@ CREATE TABLE IF NOT EXISTS rivens (
     fingerprint TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rivens_by_account ON rivens(account);
+CREATE TABLE IF NOT EXISTS daily_limits (
+    account     TEXT PRIMARY KEY,
+    captured_at INTEGER NOT NULL,
+    allowances  TEXT NOT NULL
+);
 -- warframe.market prices per item and rank (shared by all accounts on this PC).
 CREATE TABLE IF NOT EXISTS market_prices (
     slug       TEXT    NOT NULL,
@@ -87,7 +93,7 @@ pub enum Outcome {
     Baseline { snapshot_id: i64 },
     /// Stored with these changes.
     Changed { snapshot_id: i64, changes: Vec<Change> },
-    /// Identical to the current state; nothing stored.
+    /// Identical flat state; no item history snapshot added.
     Unchanged,
 }
 
@@ -157,12 +163,16 @@ impl Store {
         let outdated = self.stored_version(&inv.account).map_err(|e| e.to_string())?.is_some_and(|v| v < FLATTEN_VERSION);
         let baseline = before.is_empty() || outdated;
         let changes = if baseline { Vec::new() } else { diff(&before, &inv.values) };
+        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        if inv.account != "unknown" {
+            Self::save_daily_limits(&tx, inv, captured_at)?;
+        }
         if !baseline && changes.is_empty() {
+            tx.commit().map_err(|e| e.to_string())?;
             return Ok(Outcome::Unchanged);
         }
 
         let compressed = zstd::encode_all(raw, 3).map_err(|e| e.to_string())?;
-        let tx = self.conn.transaction().map_err(|e| e.to_string())?;
         let snapshot_id = {
             tx.execute(
                 "INSERT INTO snapshots (account, captured_at, size, changes, raw, version) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -211,6 +221,31 @@ impl Store {
             }
         }
         tx.commit()
+    }
+
+    fn save_daily_limits(conn: &Connection, inv: &Inventory, captured_at: i64) -> Result<(), String> {
+        let allowances = serde_json::to_string(&inv.daily_limits).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO daily_limits (account, captured_at, allowances) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account) DO UPDATE SET captured_at = excluded.captured_at, allowances = excluded.allowances
+             WHERE excluded.captured_at >= daily_limits.captured_at",
+            params![inv.account, captured_at, allowances],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn daily_limits(&self, account: &str, mastery_rank: Option<i64>) -> Result<Option<DailyLimits>, String> {
+        let stored: Option<(i64, String)> = self.conn
+            .query_row("SELECT captured_at, allowances FROM daily_limits WHERE account = ?1", [account], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        stored.map(|(captured_at, allowances)| {
+            let allowances = serde_json::from_str(&allowances).map_err(|e| e.to_string())?;
+            Ok(daily_limits::view(captured_at, &allowances, mastery_rank))
+        }).transpose()
     }
 
     /// The newest stored inventory JSON for an account (decompressed), if any is kept.
@@ -406,6 +441,37 @@ mod tests {
         assert_eq!((rows[0].before, rows[0].after), (100, 150));
         assert_eq!(store.snapshot_info(&b.account).unwrap(), (Some(2), 2));
         assert_eq!(store.latest_account().unwrap().as_deref(), Some("created-1500000000000"));
+    }
+
+    #[test]
+    fn daily_limits_update_without_inventory_changes_and_stay_with_the_account() {
+        let mut store = Store::open_in_memory().unwrap();
+        let before = br#"{"Created":{"$date":{"$numberLong":"1"}},"PlayerLevel":10,"DailyFocus":8000}"#;
+        let capped = br#"{"Created":{"$date":{"$numberLong":"1"}},"PlayerLevel":10,"DailyFocus":0}"#;
+        let missing = br#"{"Created":{"$date":{"$numberLong":"1"}},"PlayerLevel":10}"#;
+        let other = br#"{"Created":{"$date":{"$numberLong":"2"}},"PlayerLevel":10,"DailyFocus":120000}"#;
+        let keep = parse(before).unwrap().account;
+        let read = |store: &Store, account| {
+            serde_json::to_value(store.daily_limits(account, Some(10)).unwrap()).unwrap()
+        };
+
+        assert!(read(&store, &keep).is_null());
+        store.apply(&parse(before).unwrap(), before, 1000).unwrap();
+        let outcome = store.apply(&parse(capped).unwrap(), capped, 2000).unwrap();
+        assert_eq!(outcome, Outcome::Unchanged);
+        assert_eq!(store.snapshot_info(&keep).unwrap(), (Some(1000), 1));
+        assert_eq!(read(&store, &keep)["capturedAt"], 2000);
+        assert_eq!(read(&store, &keep)["rows"][0]["remaining"], 0);
+
+        let other_account = parse(other).unwrap();
+        store.apply(&other_account, other, 3000).unwrap();
+        assert_eq!(read(&store, &other_account.account)["rows"][0]["remaining"], 120_000);
+        assert_eq!(read(&store, &keep)["rows"][0]["remaining"], 0);
+
+        store.apply(&parse(before).unwrap(), before, 1500).unwrap();
+        assert_eq!(read(&store, &keep)["capturedAt"], 2000);
+        store.apply(&parse(missing).unwrap(), missing, 4000).unwrap();
+        assert_eq!(read(&store, &keep)["rows"], serde_json::json!([]));
     }
 
     #[test]
