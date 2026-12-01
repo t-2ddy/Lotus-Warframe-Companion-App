@@ -2,21 +2,21 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
-  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Check from "@lucide/svelte/icons/check";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
-  import LockKeyhole from "@lucide/svelte/icons/lock-keyhole";
-  import X from "@lucide/svelte/icons/x";
+  import Plus from "@lucide/svelte/icons/plus";
+  import ClipboardList from "@lucide/svelte/icons/clipboard-list";
+  import BuildPlansPanel from "$lib/BuildPlansPanel.svelte";
+  import { addPlans, plans, setPlansOpen } from "$lib/buildPlans.svelte";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
+  import DialogShell from "$lib/DialogShell.svelte";
   import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
   const READINESS_LABELS = {
-    buildable: { label: "Ready", description: "Buildable", icon: Check },
-    missing: { label: "Short", description: "Missing items", icon: CircleAlert },
-    rankLocked: { label: "MR lock", description: "Mastery Rank requirement unmet", icon: LockKeyhole },
-    unknown: { label: "Unknown", description: "Unknown", icon: CircleQuestionMark },
+    buildable: { label: "Ready", description: "Buildable" },
+    missing: { label: "Short", description: "Missing items" },
+    rankLocked: { label: "MR lock", description: "Mastery Rank requirement unmet" },
+    unknown: { label: "Recipe unknown", description: "Recipe unknown" },
   };
 
   type Tile = {
@@ -31,6 +31,8 @@
     prime: boolean;
     readiness?: keyof typeof READINESS_LABELS;
     builds: "warframe" | "weapon" | "companion" | "other";
+    /** Prime parts: the relics that drop it, owned first. */
+    relics?: { name: string; rarity: "Common" | "Uncommon" | "Rare"; vaulted: boolean; owned: number }[];
   };
 
   type ModTile = {
@@ -190,13 +192,105 @@
   let data = $state<InventoryData | null>(null);
   let tab = $state<TabId>("parts");
   let detailPath = $state<string | null>(null);
-  let inventoryWidth = $state(0);
-  let inventoryView: HTMLDivElement;
-  let detailClose = $state<HTMLButtonElement>();
+  /** The tile that opened the popup, focused again when it closes. */
   let selectedTile: HTMLButtonElement | null = null;
-  let browseScroll = 0;
-  // Leave room for two 176px tiles, a 320px pane, and their gaps.
-  const compactDetails = $derived(inventoryWidth < 700);
+
+  // "+" on a Parts card: adds a blueprint to Build Plans (see `get_plan_targets`).
+  type PlanTargets = { account: string | null; blueprint: string | null; setName: string | null; set: string[] };
+  /** A blueprint that belongs to a set: asks whether to add just it or the whole set. */
+  let planAsk = $state<{ name: string; account: string; blueprint: string; setName: string; set: string[] } | null>(null);
+  /** Cards just added, showing a check for a moment. */
+  let planAdded = $state<Record<string, boolean>>({});
+  let planNotice = $state<string | null>(null);
+  let planNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The tabs, search and filters stick to the top of the page; past a little scrolling the
+   *  filter row folds away (like Mastery Helper's rank header). Pages scroll inside the layout's
+   *  .content. The gap between the two thresholds is bigger than the height the filters take, so
+   *  folding them can't scroll the page back over the threshold. */
+  let headEl = $state<HTMLElement | null>(null);
+  let headHeight = $state(0);
+  let compactHead = $state(false);
+  $effect(() => {
+    const scroller = headEl?.closest<HTMLElement>(".content");
+    if (!scroller) return;
+    const onScroll = () => {
+      if (!compactHead && scroller.scrollTop > 200) compactHead = true;
+      else if (compactHead && scroller.scrollTop < 10) compactHead = false;
+    };
+    onScroll();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  });
+
+  // The panel scrolls on its own: its height is the visible space from where it starts (below
+  // the filters, or the top once the page scrolls and it sticks) to the window's bottom edge.
+  let plansColumn = $state<HTMLDivElement>();
+  $effect(() => {
+    const column = plansColumn;
+    if (!column) return;
+    const scroller = column.closest("main");
+    const fit = () => {
+      const top = Math.max(0, column.getBoundingClientRect().top);
+      const bottom = scroller ? scroller.getBoundingClientRect().bottom : window.innerHeight;
+      column.style.maxHeight = `${Math.max(200, bottom - top - 16)}px`;
+    };
+    fit();
+    scroller?.addEventListener("scroll", fit, { passive: true });
+    window.addEventListener("resize", fit);
+    // The filters above change height between tabs, moving where the panel starts.
+    const resized = new ResizeObserver(fit);
+    for (const el of scroller?.children ?? []) resized.observe(el);
+    return () => {
+      scroller?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+      resized.disconnect();
+    };
+  });
+
+  function notice(text: string) {
+    planNotice = text;
+    clearTimeout(planNoticeTimer);
+    planNoticeTimer = setTimeout(() => (planNotice = null), 3500);
+  }
+
+  function savePlan(account: string, card: string, paths: string[], text: string) {
+    if (!addPlans(account, paths)) {
+      notice("Couldn't save Build Plans: storage is unavailable.");
+      return;
+    }
+    setPlansOpen(true);
+    planAdded[card] = true;
+    setTimeout(() => delete planAdded[card], 1500);
+    notice(text);
+  }
+
+  async function planClick(tile: Tile) {
+    let t: PlanTargets;
+    try {
+      t = await invoke<PlanTargets>("get_plan_targets", { path: tile.path });
+    } catch {
+      notice("Couldn't add to Build Plans.");
+      return;
+    }
+    if (!t.account) return notice("Build Plans need an inventory capture first.");
+    if (!t.blueprint && !t.set.length) return notice(`No blueprint is known for ${tile.name}.`);
+    if (tile.kind === "Blueprint" && t.set.length && t.setName) {
+      planAsk = { name: tile.name, account: t.account, blueprint: t.blueprint ?? tile.path, setName: t.setName, set: t.set };
+      return;
+    }
+    const blueprint = t.blueprint ?? t.set[0];
+    savePlan(t.account, tile.path, [blueprint], `Added ${blueprint === tile.path ? tile.name : `${t.setName ?? tile.name} Blueprint`} to Build Plans.`);
+  }
+
+  function answerPlan(whole: boolean) {
+    if (!planAsk) return;
+    const ask = planAsk;
+    planAsk = null;
+    const card = ask.blueprint;
+    if (whole) savePlan(ask.account, card, ask.set, `Added the ${ask.setName} set (${ask.set.length} blueprints) to Build Plans.`);
+    else savePlan(ask.account, card, [ask.blueprint], `Added ${ask.name} to Build Plans.`);
+  }
   let search = $state("");
   let sort = $state<"name" | "amount">("name");
 
@@ -362,32 +456,19 @@
   );
 
   const selectedPart = $derived(tab === "parts" ? parts.find((part) => part.path === detailPath) : undefined);
-  const showDetailsOnly = $derived(compactDetails && selectedPart !== undefined);
 
   $effect(() => {
     if (detailPath !== null && !selectedPart) detailPath = null;
   });
 
-  async function openDetails(path: string, tile: HTMLButtonElement) {
-    if (detailPath === path) return closeDetails();
-    if (!selectedPart) browseScroll = inventoryView.closest("main")?.scrollTop ?? 0;
+  function openDetails(path: string, tile: HTMLButtonElement) {
     selectedTile = tile;
     detailPath = path;
-    await tick();
-    if (compactDetails) {
-      inventoryView.closest("main")?.scrollTo(0, 0);
-      detailClose?.focus({ preventScroll: true });
-    } else {
-      tile.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
   }
 
   async function closeDetails() {
-    const restoreScroll = showDetailsOnly;
     detailPath = null;
     await tick();
-    if (restoreScroll) inventoryView.closest("main")?.scrollTo(0, browseScroll);
-    else selectedTile?.scrollIntoView({ block: "nearest", inline: "nearest" });
     selectedTile?.focus({ preventScroll: true });
     selectedTile = null;
   }
@@ -477,8 +558,7 @@
   </span>
 {/snippet}
 
-<div bind:this={inventoryView} bind:clientWidth={inventoryWidth}>
-<div hidden={showDetailsOnly}>
+<header class="inv-head" class:compact={compactHead} bind:this={headEl} bind:offsetHeight={headHeight}>
 <div class="toolbar">
   <div class="tabs" role="tablist">
     {#each TABS as t}
@@ -488,7 +568,17 @@
     {/each}
   </div>
   <div class="tools">
-    <a class="build-plans-link" href="/inventory/build-plans">Build Plans</a>
+    <button
+      class="plans-toggle"
+      class:on={plans.open}
+      type="button"
+      aria-pressed={plans.open}
+      onclick={() => setPlansOpen(!plans.open)}
+      title={plans.open ? "Hide Build Plans" : "Show Build Plans"}
+    >
+      <ClipboardList size={16} strokeWidth={1.75} aria-hidden="true" />
+      Build Plans{#if plans.paths.length}<span class="count">{plans.paths.length}</span>{/if}
+    </button>
     <input type="search" placeholder="Search" bind:value={search} aria-label="Search" />
     <select bind:value={sort} aria-label="Sort" onchange={() => ([relicCol, setCol] = [null, null])}>
       <option value="name">Sort: Name</option>
@@ -497,6 +587,8 @@
   </div>
 </div>
 
+<div class="filters-fold" inert={compactHead}>
+<div class="fold-inner">
 <div class="filters">
   {#if tab === "parts"}
     {@render chips("Kind", ["Blueprint", "Part"], partKind, (v) => (partKind = v), { Blueprint: "Blueprints", Part: "Parts" })}
@@ -524,6 +616,8 @@
   {/if}
 </div>
 </div>
+</div>
+</header>
 
 {#snippet sortIcon(active: boolean, desc: boolean)}
   <!-- Both arrows always show (faint), so the column reads as sortable; the active direction lights up. -->
@@ -544,6 +638,8 @@
   {/if}
 {/snippet}
 
+<div class="inventory-layout" class:with-plans={plans.open} class:head-compact={compactHead} style:--head-h="{headHeight}px">
+<div class="inventory-main">
 {#if loadFailed}
   <DataLoadNotice label="inventory" stale={data !== null} {loading} retry={load} />
 {/if}
@@ -754,77 +850,183 @@
     {/each}
   </div>
 {:else}
-  <div class="inventory-results" class:split={selectedPart && !compactDetails}>
-    <div class="grid small" class:parts-grid={tab === "parts"} hidden={showDetailsOnly}>
-      {#each (tab === "parts" ? parts : misc) as p (p.path)}
-        {@const selected = p.path === selectedPart?.path}
-        {@const readiness = tab === "parts" && p.kind === "Blueprint" ? p.readiness ?? "unknown" : null}
-        {@const status = readiness ? READINESS_LABELS[readiness] : null}
-        <article class="tile" class:detail-selected={selected} title={tab === "misc" ? p.name : undefined}>
-          <span class="amount">×{compact(p.count)}</span>
-          <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
-          <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
-          <div class="meta" class:parts-meta={tab === "parts"}>
-            <span>{p.kind}</span>
-            {#if status}
-              <span class="build-status" class:buildable={readiness === "buildable"} class:short={readiness === "missing"}>
-                <status.icon size={14} strokeWidth={1.75} aria-hidden="true" />
-                {status.label}
-              </span>
-            {/if}
-          </div>
-          {#if tab === "parts"}
-            <button
-              class="tile-action"
-              type="button"
-              title={p.name}
-              aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status.description}` : ""}`}
-              aria-pressed={selected}
-              aria-controls={selected ? "inventory-item-details" : undefined}
-              onclick={(event) => openDetails(p.path, event.currentTarget)}
-            ></button>
-          {/if}
-        </article>
-      {:else}
-        <p class="empty">Nothing matches.</p>
-      {/each}
-    </div>
-    {#if selectedPart}
-      <section class="item-details" id="inventory-item-details" aria-labelledby="inventory-item-name">
-        <div class="detail-content">
-          <button class="detail-close" class:back={compactDetails} type="button" bind:this={detailClose} onclick={closeDetails}
-            aria-label={compactDetails ? undefined : "Close item details"}>
-            {#if compactDetails}
-              <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back to Inventory
-            {:else}
-              <X size={16} strokeWidth={1.5} aria-hidden="true" />
-            {/if}
+  <div class="grid small" class:parts-grid={tab === "parts"}>
+    {#each (tab === "parts" ? parts : misc) as p (p.path)}
+      {@const selected = p.path === selectedPart?.path}
+      {@const readiness = tab === "parts" && p.kind === "Blueprint" ? p.readiness ?? "unknown" : null}
+      {@const status = readiness ? READINESS_LABELS[readiness] : null}
+      <article class="tile" class:detail-selected={selected} title={tab === "misc" ? p.name : undefined}>
+        {#if tab === "parts"}
+          <button
+            class="plan-add"
+            class:done={planAdded[p.path]}
+            type="button"
+            title="Add to Build Plans"
+            aria-label={`Add ${p.name} to Build Plans`}
+            onclick={() => planClick(p)}
+          >
+            {#if planAdded[p.path]}<Check size={16} strokeWidth={2} aria-hidden="true" />{:else}<Plus size={16} strokeWidth={2} aria-hidden="true" />{/if}
           </button>
-          <header class="detail-header">
-            <div class="tile-image">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</div>
-            <div>
-              <h2 id="inventory-item-name">{selectedPart.name}</h2>
-              <p>{selectedPart.count.toLocaleString()} owned</p>
-            </div>
-          </header>
-          {#if selectedPart.kind === "Blueprint"}
-            {#key selectedPart.path}
-              <BlueprintIngredients path={selectedPart.path} />
-            {/key}
+        {/if}
+        <span class="amount">×{compact(p.count)}</span>
+        <div class="tile-image">{@render image(p.image, "", p.overlay, p.underlay ?? null)}</div>
+        <div class:parts-title={tab === "parts"}><h3>{p.name}</h3></div>
+        <div class="meta" class:parts-meta={tab === "parts"}>
+          <span>{p.kind}</span>
+          <!-- Unknown says nothing useful on a card; the popup still names it. -->
+          {#if status && readiness !== "unknown"}
+            <span class="sep" aria-hidden="true">·</span>
+            <span class="build-status {readiness}" title={status.description}>{status.label}</span>
           {/if}
         </div>
-      </section>
-    {/if}
+        {#if tab === "parts"}
+          <button
+            class="tile-action"
+            type="button"
+            title={p.name}
+            aria-label={`${p.name}, ${p.count.toLocaleString()} owned${status ? `, ${status.description}` : ""}`}
+            aria-haspopup="dialog"
+            onclick={(event) => openDetails(p.path, event.currentTarget)}
+          ></button>
+        {/if}
+      </article>
+    {:else}
+      <p class="empty">Nothing matches.</p>
+    {/each}
   </div>
 {/if}
 </div>
+{#if plans.open}
+  <div class="plans-column" bind:this={plansColumn}><BuildPlansPanel /></div>
+{/if}
+</div>
+
+{#if selectedPart}
+  {@const readiness = selectedPart.kind === "Blueprint" ? selectedPart.readiness ?? "unknown" : null}
+  {@const status = readiness ? READINESS_LABELS[readiness] : null}
+  <DialogShell title={selectedPart.name} onclose={closeDetails}>
+    {#snippet art()}
+      <span class="popup-art">{@render image(selectedPart.image, "", selectedPart.overlay, selectedPart.underlay ?? null)}</span>
+    {/snippet}
+    {#snippet subtitle()}
+      {selectedPart.count.toLocaleString()} owned · {selectedPart.kind}{#if status}
+        · <span class="build-status {readiness}" title={status.description}>{status.label}</span>{/if}
+    {/snippet}
+    {#if selectedPart.kind === "Blueprint"}
+      {#key selectedPart.path}
+        <BlueprintIngredients path={selectedPart.path} />
+      {/key}
+    {/if}
+    {#if selectedPart.relics?.length}
+      <h3 class="popup-sub">Relics</h3>
+      <ul class="part-relics">
+        {#each selectedPart.relics as r (r.name)}
+          <li class:vaulted={r.vaulted} title={r.vaulted ? "Vaulted relic" : undefined}>
+            <span class="relic-name">{r.name}</span>
+            <span class="rarity {r.rarity.toLowerCase()}">{r.rarity}</span>
+            <span class="relic-owned" class:none={r.owned === 0}>{compact(r.owned)} owned</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </DialogShell>
+{/if}
+
+{#if planAsk}
+  {@const ask = planAsk}
+  <DialogShell title="Add to Build Plans" onclose={() => (planAsk = null)}>
+    <p class="plan-question">
+      {ask.name} is part of the {ask.setName} set. Add the whole set ({ask.set.length} blueprints) to Build Plans?
+    </p>
+    <div class="plan-actions">
+      <button type="button" onclick={() => answerPlan(false)}>Just this blueprint</button>
+      <button type="button" class="primary" onclick={() => answerPlan(true)}>Add whole set</button>
+    </div>
+  </DialogShell>
+{/if}
+
+{#if planNotice}
+  <p class="plan-notice" role="status">{planNotice}</p>
+{/if}
 
 <style>
-  .build-plans-link {
-    flex: none;
-    color: var(--accent);
-    font-size: 13px;
-    padding: 8px 4px;
+  /* Sticks to the top of .content. The negative margins and top cover .content's 20px padding,
+     so cards scroll under a solid header instead of showing through the gap above it. */
+  .inv-head {
+    position: sticky;
+    top: -20px;
+    z-index: 5;
+    margin: -20px -20px 0;
+    padding: 20px 20px 0;
+    /* The page's own fixed gradient, so the header blends in yet still hides cards under it. */
+    background: linear-gradient(180deg, #0b111d 0%, #070a10 55%, #05070b 100%);
+    background-attachment: fixed;
+    border-bottom: 1px solid transparent;
+    transition:
+      padding 0.25s cubic-bezier(0.23, 1, 0.32, 1),
+      border-color 0.2s,
+      box-shadow 0.2s;
+  }
+
+  .inv-head.compact {
+    padding-top: 12px;
+    border-bottom-color: var(--line);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+  }
+
+  /* The filter row folds by its real height (grid rows 1fr → 0fr) while it fades, and unfolds
+     the same way. */
+  .filters-fold {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .fold-inner {
+    min-height: 0;
+    overflow: hidden;
+    transition: opacity 0.2s ease-out;
+  }
+
+  .inv-head.compact .filters-fold {
+    grid-template-rows: 0fr;
+  }
+
+  .inv-head.compact .fold-inner {
+    opacity: 0;
+  }
+
+  .inv-head .toolbar {
+    transition: margin 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  .inv-head.compact .toolbar {
+    margin-bottom: 8px;
+  }
+
+  /* The toolbar's controls shrink with the header and grow back with it. */
+  .inv-head .toolbar :is(button, input, select) {
+    transition:
+      padding 0.28s cubic-bezier(0.23, 1, 0.32, 1),
+      font-size 0.28s cubic-bezier(0.23, 1, 0.32, 1),
+      background-color 0.15s,
+      border-color 0.15s;
+  }
+
+  .inv-head.compact .toolbar :is(button, input, select) {
+    padding: 3px 10px;
+    font-size: 12.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .inv-head,
+    .inv-head .toolbar,
+    .inv-head .toolbar :is(button, input, select),
+    .filters-fold,
+    .fold-inner,
+    .plans-column {
+      transition: none;
+    }
   }
 
   .toolbar {
@@ -952,10 +1154,10 @@
     gap: var(--gap);
   }
 
-  /* Parts, Arcanes, Misc: slightly smaller tiles, at most 6 per row. */
+  /* Parts, Arcanes, Misc: slightly smaller tiles, at most 5 per row. */
   .grid.small {
     --gap: 12px;
-    grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 5 * var(--gap)) / 6)), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 4 * var(--gap)) / 5)), 1fr));
   }
 
   .grid.small .tile {
@@ -1003,7 +1205,7 @@
     background: transparent;
   }
 
-  .tile-action:focus-visible, .detail-close:focus-visible {
+  .tile-action:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -1077,13 +1279,13 @@
   }
 
   .grid.small.parts-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(176px, calc((100% - 5 * var(--gap)) / 6))), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(176px, calc((100% - 4 * var(--gap)) / 5))), 1fr));
   }
 
   .grid.small.parts-grid .tile {
     padding: 8px 12px 12px;
     gap: 4px;
-    text-align: left;
+    text-align: center;
   }
 
   .grid.small.parts-grid .tile-image {
@@ -1113,6 +1315,8 @@
     font-size: 14px;
     line-height: 18px;
     overflow-wrap: anywhere;
+    /* A line-clamped box shrinks to its text inside the grid; fill the row so it centres. */
+    width: 100%;
   }
 
   .meta {
@@ -1124,13 +1328,9 @@
     color: var(--muted);
   }
 
-  .grid[hidden] {
-    display: none;
-  }
-
   .parts-meta {
     align-self: stretch;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
     flex-wrap: nowrap;
     gap: 4px;
@@ -1138,117 +1338,206 @@
     line-height: 16px;
   }
 
+  /* Build status: a plain word after the kind, coloured only when it matters. */
   .build-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     white-space: nowrap;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .sep {
+    color: var(--muted);
+    opacity: 0.6;
   }
 
   .build-status.buildable {
     color: color-mix(in srgb, var(--good) 75%, var(--text));
   }
 
-  .build-status.short {
+  .build-status.missing {
     color: color-mix(in srgb, var(--bad) 70%, var(--text));
   }
 
-  .inventory-results.split {
+  /* "+" on Parts cards: top left, opposite the count. Above the card's full-size open button. */
+  .plan-add {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 1;
+    width: 28px;
+    height: 28px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .plan-add:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+
+  .plan-add:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .plan-add.done {
+    color: var(--good);
+  }
+
+  .plan-question {
+    margin: 8px 0 16px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .plan-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .plan-actions button {
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .plan-actions button:hover {
+    border-color: var(--line-strong);
+  }
+
+  .plan-actions button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+
+  .plan-notice {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 90;
+    margin: 0;
+    padding: 8px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+  }
+
+  /* Build Plans panel: a column right of the results (the toolbar and filters keep the full
+     width above it), staying in view while the cards scroll. */
+  .inventory-layout.with-plans {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
     gap: 16px;
     align-items: start;
   }
 
-  .item-details {
+  .inventory-main {
     min-width: 0;
   }
 
-  .detail-content {
-    position: relative;
-    display: grid;
-    gap: 16px;
-    padding: 16px;
+  .plans-column {
+    position: sticky;
+    /* Right under the sticky header (whose top edge sits 20px above .content's padding), which
+       is also where it starts before scrolling: level with the first row of cards. */
+    top: calc(var(--head-h, 0px) - 20px);
+    transition: top 0.28s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  /* Once scrolled, keep a gap under the header's line and shadow so it doesn't cut the card's top. */
+  .head-compact .plans-column {
+    top: calc(var(--head-h, 0px) - 20px + 14px);
+  }
+
+  .plans-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .plans-toggle.on {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  /* Same as the Foundry popup's section titles and relic chips. */
+  .popup-sub {
+    margin: 16px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .part-relics {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .part-relics li {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    padding: 3px 10px;
+    border-radius: 999px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    font-size: 13px;
   }
 
-  .split .item-details {
-    align-self: stretch;
-    border-left: 1px solid var(--line);
+  .part-relics li.vaulted {
+    opacity: 0.55;
   }
 
-  .split .detail-content {
-    position: sticky;
-    top: 0;
-    max-height: calc(100dvh - 120px);
-    padding: 8px 12px 16px 16px;
-    overflow: auto;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .detail-header {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    align-items: center;
-    gap: 12px;
-    min-height: 64px;
-  }
-
-  .split .detail-header {
-    padding-right: 24px;
-  }
-
-  .detail-header .tile-image {
-    width: 64px;
-    height: 64px;
-  }
-
-  .detail-header h2 {
-    margin: 0;
-    font-size: 16px;
+  .relic-name {
     font-weight: 600;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
   }
 
-  .detail-header p {
-    margin: 4px 0 0;
-    color: var(--muted);
+  .part-relics .rarity {
     font-size: 12px;
+  }
+
+  .relic-owned {
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
 
-  .detail-close {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 28px;
-    min-width: 28px;
-    padding: 4px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--muted);
+  .relic-owned.none {
+    opacity: 0.7;
   }
 
-  .detail-close:hover {
-    color: var(--text);
-    background: var(--surface-2);
+  .popup-art {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
 
-  .detail-close.back {
-    position: static;
-    justify-self: start;
-    padding-inline: 8px;
-    margin-left: -8px;
+  .popup-art img,
+  .popup-art .placeholder {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
   }
 
   .ranks {
@@ -1478,7 +1767,7 @@
     align-self: center;
   }
 
-  /* Mods: Prices view. One row per owned rank, rarity colour on the left edge. */
+  /* Mods: Prices view. One row per owned rank, border tinted with the rarity colour. */
   .price-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(460px, 1fr));
@@ -1491,10 +1780,9 @@
     gap: 14px;
     align-items: center;
     background: var(--surface);
-    border: 1px solid var(--line);
-    border-left: 4px solid var(--rarity);
+    border: 1px solid color-mix(in srgb, var(--rarity) 40%, var(--line));
     border-radius: var(--radius);
-    padding: 10px 14px 10px 10px;
+    padding: 10px 14px 10px 13px;
     min-height: 132px;
   }
 

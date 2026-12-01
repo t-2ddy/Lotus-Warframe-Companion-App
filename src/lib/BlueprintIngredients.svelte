@@ -91,15 +91,14 @@
 </section>
 
 <style>
-  .blueprint-recipe {
-    border-top: 1px solid var(--line);
-    padding-top: 12px;
-  }
-
+  /* Heading matches the item popup's section titles. */
   h3 {
-    margin: 0 0 8px;
-    font-size: 14px;
+    margin: 16px 0 8px;
+    font-size: 13px;
     font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   .rank { margin: 0 0 8px; }

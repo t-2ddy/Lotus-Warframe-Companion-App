@@ -1,0 +1,608 @@
+{
+ "Alloy Plate": [
+  {
+   "kind": "mission",
+   "place": "Gabii",
+   "detail": "Ceres · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Draco",
+   "detail": "Ceres · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Malva",
+   "detail": "Venus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Elara",
+   "detail": "Jupiter · Survival"
+  }
+ ],
+ "Ferrite": [
+  {
+   "kind": "mission",
+   "place": "Apollodorus",
+   "detail": "Mercury · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Tikal",
+   "detail": "Earth · Excavation"
+  },
+  {
+   "kind": "mission",
+   "place": "Mot",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Coba",
+   "detail": "Earth · Defense"
+  }
+ ],
+ "Nano Spores": [
+  {
+   "kind": "mission",
+   "place": "Piscinas",
+   "detail": "Saturn · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Hyf",
+   "detail": "Deimos · Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Terrorem",
+   "detail": "Deimos · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Akkad",
+   "detail": "Eris · Defense"
+  }
+ ],
+ "Polymer Bundle": [
+  {
+   "kind": "mission",
+   "place": "Ophelia",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Assur",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Apollodorus",
+   "detail": "Mercury · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Malva",
+   "detail": "Venus · Survival"
+  }
+ ],
+ "Salvage": [
+  {
+   "kind": "mission",
+   "place": "Elara",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Cameria",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Wahiba",
+   "detail": "Mars · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Taveuni",
+   "detail": "Kuva Fortress · Survival"
+  }
+ ],
+ "Circuits": [
+  {
+   "kind": "mission",
+   "place": "Draco",
+   "detail": "Ceres · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Gabii",
+   "detail": "Ceres · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Malva",
+   "detail": "Venus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Taveuni",
+   "detail": "Kuva Fortress · Survival"
+  }
+ ],
+ "Cryotic": [
+  {
+   "kind": "mission",
+   "place": "Hieracon",
+   "detail": "Pluto · Excavation"
+  },
+  {
+   "kind": "mission",
+   "place": "Tikal",
+   "detail": "Earth · Excavation"
+  },
+  {
+   "kind": "mission",
+   "place": "Despina",
+   "detail": "Neptune · Excavation"
+  },
+  {
+   "kind": "mission",
+   "place": "Kiliken",
+   "detail": "Venus · Excavation"
+  }
+ ],
+ "Hexenon": [
+  {
+   "kind": "mission",
+   "place": "Elara",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Cameria",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Io",
+   "detail": "Jupiter · Defense"
+  }
+ ],
+ "Oxium": [
+  {
+   "kind": "mission",
+   "place": "Io",
+   "detail": "Jupiter · Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Elara",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Galatea",
+   "detail": "Neptune · Capture"
+  },
+  {
+   "kind": "mission",
+   "place": "Apollo",
+   "detail": "Lua · Disruption"
+  }
+ ],
+ "Plastids": [
+  {
+   "kind": "mission",
+   "place": "Ophelia",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Zeugma",
+   "detail": "Phobos · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Piscinas",
+   "detail": "Saturn · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Zabala",
+   "detail": "Eris · Survival"
+  }
+ ],
+ "Rubedo": [
+  {
+   "kind": "mission",
+   "place": "Zeugma",
+   "detail": "Phobos · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Mot",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Tycho",
+   "detail": "Lua · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Ani",
+   "detail": "Void · Survival"
+  }
+ ],
+ "Argon Crystal": [
+  {
+   "kind": "mission",
+   "place": "Mot",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Hepit",
+   "detail": "Void · Capture"
+  },
+  {
+   "kind": "mission",
+   "place": "Ani",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Ukko",
+   "detail": "Void · Capture"
+  }
+ ],
+ "Control Module": [
+  {
+   "kind": "mission",
+   "place": "Mot",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Ani",
+   "detail": "Void · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Naamah",
+   "detail": "Europa · Assassination"
+  },
+  {
+   "kind": "mission",
+   "place": "Psamathe",
+   "detail": "Neptune · Assassination"
+  }
+ ],
+ "Gallium": [
+  {
+   "kind": "mission",
+   "place": "Ophelia",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Assur",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Wahiba",
+   "detail": "Mars · Survival"
+  }
+ ],
+ "Morphics": [
+  {
+   "kind": "mission",
+   "place": "Wahiba",
+   "detail": "Mars · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Kadesh",
+   "detail": "Mars · Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Hellas",
+   "detail": "Mars · Exterminate"
+  },
+  {
+   "kind": "mission",
+   "place": "Iliad",
+   "detail": "Phobos · Assassination"
+  }
+ ],
+ "Neural Sensors": [
+  {
+   "kind": "mission",
+   "place": "Taveuni",
+   "detail": "Kuva Fortress · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Themisto",
+   "detail": "Jupiter · Assassination"
+  },
+  {
+   "kind": "mission",
+   "place": "Cameria",
+   "detail": "Jupiter · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Io",
+   "detail": "Jupiter · Defense"
+  }
+ ],
+ "Neurodes": [
+  {
+   "kind": "mission",
+   "place": "Tycho",
+   "detail": "Lua · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Hyf",
+   "detail": "Deimos · Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Magnacidium",
+   "detail": "Deimos · Assassination"
+  },
+  {
+   "kind": "mission",
+   "place": "Tikal",
+   "detail": "Earth · Excavation"
+  }
+ ],
+ "Orokin Cell": [
+  {
+   "kind": "mission",
+   "place": "Gabii",
+   "detail": "Ceres · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Helene",
+   "detail": "Saturn · Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Piscinas",
+   "detail": "Saturn · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Terrorem",
+   "detail": "Deimos · Survival"
+  }
+ ],
+ "Tellurium": [
+  {
+   "kind": "mission",
+   "place": "Ophelia",
+   "detail": "Uranus · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Caelus",
+   "detail": "Uranus · Interception"
+  },
+  {
+   "kind": "mission",
+   "place": "Salacia",
+   "detail": "Neptune · Mobile Defense"
+  }
+ ],
+ "Detonite Injector": [
+  {
+   "kind": "activity",
+   "place": "Invasions",
+   "detail": "Reward from any invasion offering it"
+  },
+  {
+   "kind": "activity",
+   "place": "Clan Dojo",
+   "detail": "Research in the Chem Lab"
+  }
+ ],
+ "Fieldron": [
+  {
+   "kind": "activity",
+   "place": "Invasions",
+   "detail": "Reward from any invasion offering it"
+  },
+  {
+   "kind": "activity",
+   "place": "Clan Dojo",
+   "detail": "Research in the Energy Lab"
+  }
+ ],
+ "Mutagen Mass": [
+  {
+   "kind": "activity",
+   "place": "Invasions",
+   "detail": "Reward from any invasion offering it"
+  },
+  {
+   "kind": "activity",
+   "place": "Clan Dojo",
+   "detail": "Research in the Bio Lab"
+  }
+ ],
+ "Nitain Extract": [
+  {
+   "kind": "vendor",
+   "place": "Nightwave",
+   "detail": "Cred Offerings"
+  },
+  {
+   "kind": "mission",
+   "place": "Stribog",
+   "detail": "Void · Sabotage"
+  },
+  {
+   "kind": "mission",
+   "place": "Teshub",
+   "detail": "Void · Exterminate"
+  }
+ ],
+ "Kuva": [
+  {
+   "kind": "activity",
+   "place": "Arbitrations",
+   "detail": "Arbitration Honors and mission rewards"
+  },
+  {
+   "kind": "vendor",
+   "place": "Weekly vendors",
+   "detail": "Teshin (Steel Path Honors), Iron Wake, Acrithis"
+  },
+  {
+   "kind": "activity",
+   "place": "Kuva Siphon / Kuva Flood",
+   "detail": "Daily Kuva missions on the star chart"
+  },
+  {
+   "kind": "mission",
+   "place": "Taveuni",
+   "detail": "Kuva Fortress · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Tamu",
+   "detail": "Kuva Fortress · Disruption"
+  }
+ ],
+ "Thrax Plasm": [
+  {
+   "kind": "mission",
+   "place": "Circulus",
+   "detail": "Lua · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Yuvarium",
+   "detail": "Lua · Survival"
+  },
+  {
+   "kind": "mission",
+   "place": "Everview Arc",
+   "detail": "Zariman · Void Flood"
+  },
+  {
+   "kind": "mission",
+   "place": "Oro Works",
+   "detail": "Zariman · Void Armageddon"
+  }
+ ],
+ "Voidgel Orb": [
+  {
+   "kind": "mission",
+   "place": "Tuvul Commons",
+   "detail": "Zariman · Void Cascade"
+  },
+  {
+   "kind": "mission",
+   "place": "Halako Perimeter",
+   "detail": "Zariman · Exterminate"
+  },
+  {
+   "kind": "mission",
+   "place": "Everview Arc",
+   "detail": "Zariman · Void Flood"
+  },
+  {
+   "kind": "mission",
+   "place": "The Greenway",
+   "detail": "Zariman · Mobile Defense"
+  }
+ ],
+ "Voidplume Quill": [
+  {
+   "kind": "mission",
+   "place": "Oro Works",
+   "detail": "Zariman · Void Armageddon"
+  },
+  {
+   "kind": "activity",
+   "place": "Melica caches",
+   "detail": "Deliver a Zarium Accolade in any Zariman mission"
+  },
+  {
+   "kind": "vendor",
+   "place": "Archimedean Yonta",
+   "detail": "One every 8 hours (Chrysalith)"
+  }
+ ],
+ "Entrati Lanthorn": [
+  {
+   "kind": "mission",
+   "place": "The Greenway",
+   "detail": "Zariman · Mobile Defense"
+  },
+  {
+   "kind": "mission",
+   "place": "Halako Perimeter",
+   "detail": "Zariman · Exterminate"
+  },
+  {
+   "kind": "activity",
+   "place": "Isolation Vaults",
+   "detail": "Albrecht's Laboratories bounties, Deimos"
+  }
+ ],
+ "Carbides": [
+  {
+   "kind": "mission",
+   "place": "Seimeni",
+   "detail": "Ceres · Defense"
+  },
+  {
+   "kind": "activity",
+   "place": "Railjack",
+   "detail": "Earth, Saturn and Veil Proximas"
+  }
+ ],
+ "Cubic Diodes": [
+  {
+   "kind": "mission",
+   "place": "Larzac",
+   "detail": "Europa · Defense"
+  },
+  {
+   "kind": "activity",
+   "place": "Railjack",
+   "detail": "Venus, Neptune and Pluto Proximas"
+  }
+ ],
+ "Gallos Rods": [
+  {
+   "kind": "activity",
+   "place": "Railjack",
+   "detail": "Earth, Saturn and Veil Proximas"
+  }
+ ],
+ "Aucrux Capacitors": [
+  {
+   "kind": "activity",
+   "place": "Railjack",
+   "detail": "Venus, Neptune and Pluto Proximas"
+  }
+ ],
+ "Ticor Plate": [
+  {
+   "kind": "activity",
+   "place": "Railjack",
+   "detail": "Any Railjack mission"
+  }
+ ]
+}

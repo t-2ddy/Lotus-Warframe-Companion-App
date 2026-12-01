@@ -331,14 +331,17 @@
   const activeLab = $derived(mode === "dojo" && lab && labs.some((l) => l.name === lab) ? lab : null);
   const filteredShown = $derived(activeLab ? inCategory.filter((s) => s.lab === activeLab) : inCategory);
 
+  /** Starred items first; each group keeps the tab's own order (the split is stable). */
+  const favoritesFirst = (xs: Suggestion[]) => [...xs.filter((s) => s.favorite), ...xs.filter((s) => !s.favorite)];
+
   const list = $derived(
     mode === "easy"
-      ? (data?.easy ?? [])
+      ? favoritesFirst(data?.easy ?? [])
       : mode === "relics"
-        ? (data?.relics ?? [])
+        ? favoritesFirst(data?.relics ?? [])
         : FILTERED.includes(mode)
           ? filteredShown
-          : priced.map((x) => x.s),
+          : favoritesFirst(priced.map((x) => x.s)),
   );
 
   /** Opens a card: its crafting tree, the item popup (Market, Dojo) or the set popup. */
@@ -531,7 +534,6 @@
           </button>
         {/each}
       </div>
-      <a class="prime-targets-link" href="/mastery/prime-targets">Prime Targets</a>
     </div>
 
     {#if mode === "platinum"}
@@ -900,13 +902,6 @@
 {/if}
 
 <style>
-  .prime-targets-link {
-    flex: none;
-    color: var(--accent);
-    font-size: 13px;
-    padding: 8px 4px;
-  }
-
   .muted {
     color: var(--muted);
   }

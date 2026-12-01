@@ -5,6 +5,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
+  import DialogShell from "$lib/DialogShell.svelte";
 
   type Source = {
     kind: "relic" | "mission" | "bounty" | "enemy" | "activity" | "vendor" | "research" | "market";
@@ -92,35 +93,21 @@
   const resources = $derived(detail?.recipe?.ingredients.filter((i) => i.kind === "resource") ?? []);
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && onclose()} />
-
-<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="backdrop" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="item-detail-title">
-    <header class="dialog-head">
-      {#if detail?.image}<img class="dialog-pic" src={imageUrl(detail.image)} alt="" onerror={markMissing} />{/if}
-      <div class="head-text">
-        <h2 id="item-detail-title">{detail?.name ?? "…"}</h2>
-        {#if detail?.recipe}
-          <p class="muted">
-            Build: {detail.recipe.credits.toLocaleString()} credits · {duration(detail.recipe.time)}
-            {#if detail.vaulted}<span class="tag">Vaulted</span>{/if}
-          </p>
-        {:else if detail?.vaulted}
-          <p><span class="tag">Vaulted</span></p>
-        {/if}
-      </div>
-      {#if detail}
-        <button class="wiki" onclick={() => openWiki(detail!.name)} title="Open {detail.name} on the Warframe wiki">
-          Wiki
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5h5v5M9.5 2.5 3 9" /></svg>
-        </button>
-      {/if}
-      <!-- svelte-ignore a11y_autofocus -->
-      <button class="close" onclick={onclose} aria-label="Close" autofocus>
-        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" /></svg>
-      </button>
-    </header>
+<DialogShell
+  title={detail?.name ?? "…"}
+  {onclose}
+  onwiki={detail ? () => openWiki(detail!.name) : undefined}
+  wikiTitle={detail ? `Open ${detail.name} on the Warframe wiki` : undefined}
+>
+  {#snippet art()}
+    {#if detail?.image}<img src={imageUrl(detail.image)} alt="" onerror={markMissing} />{/if}
+  {/snippet}
+  {#snippet subtitle()}
+    {#if detail?.recipe}
+      Build: {detail.recipe.credits.toLocaleString()} credits · {duration(detail.recipe.time)}
+    {/if}
+    {#if detail?.vaulted}<span class="tag">Vaulted</span>{/if}
+  {/snippet}
 
     {#if error}
       <p class="muted">Couldn't load this item: {error}</p>
@@ -158,10 +145,10 @@
         Drop chances from DE's drop tables (relics at Intact). Vendors, Clan Dojo labs and part recipes
         from the <button class="place credit" onclick={() => openWiki("Module:Blueprints/data")}>Warframe wiki</button>
         (CC BY-SA 3.0){detail.wikiLoaded ? "" : ", still loading"}.
+        Resource farming spots are recommended picks, best first.
       </footer>
     {/if}
-  </div>
-</div>
+</DialogShell>
 
 {#snippet ingredient(p: Ingredient, key: string)}
   {@const enough = p.owned >= p.needed}
@@ -244,134 +231,12 @@
 {/snippet}
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background: rgba(0, 0, 0, 0.6);
-  }
-
-  .dialog {
-    width: min(680px, 100%);
-    max-height: 100%;
-    overflow-y: auto;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    padding: 18px 20px;
-    box-shadow: var(--shadow);
-    animation: dialog-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-
-  @keyframes dialog-in {
-    from {
-      opacity: 0;
-      transform: scale(0.97);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .dialog {
-      animation: none;
-    }
-  }
-
-  .dialog-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 6px;
-  }
-
-  .head-text {
-    min-width: 0;
-  }
-
-  .dialog-head h2 {
-    margin: 0;
-    font-size: 18px;
-  }
-
-  .dialog-head p {
-    margin: 2px 0 0;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .dialog-pic {
-    width: 64px;
-    height: 52px;
-    object-fit: contain;
-  }
-
   .tag {
     font-size: 12px;
     padding: 1px 8px;
     border-radius: 4px;
     background: var(--surface-2);
     color: var(--muted);
-  }
-
-  .wiki {
-    margin-left: auto;
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 5px 8px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    font: inherit;
-    font-size: 12px;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .wiki:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-
-  .wiki svg {
-    width: 10px;
-    height: 10px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-  }
-
-  .close {
-    align-self: flex-start;
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .close:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-
-  .close svg {
-    width: 12px;
-    height: 12px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
   }
 
   .dialog-sub {

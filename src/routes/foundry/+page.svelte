@@ -618,10 +618,13 @@
     border-radius: 8px;
   }
 
-  /* One row of circles, all the same size (see .grid). */
+  /* One row of circles, all the same size on every card. They fill the space beside the art:
+     a fifth of the row (a full set is 5 parts) minus the gaps, never below the window-based
+     minimum the grid reserves (--dot) and never above the art's own size. */
   .parts {
     flex: 1;
     min-width: 0;
+    container-type: inline-size;
     list-style: none;
     margin: 0;
     padding: 0 7px 6px 0;
@@ -634,7 +637,7 @@
     position: relative;
     flex: none;
     box-sizing: border-box;
-    width: var(--dot);
+    width: clamp(var(--dot), (100cqi - 7px - 4 * 6px) / 5, min(var(--art), 76px));
     aspect-ratio: 1;
     border-radius: 50%;
     background: var(--surface-2);

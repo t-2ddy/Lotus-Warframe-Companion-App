@@ -93,10 +93,6 @@ impl WikiData {
         self.blueprints.is_empty() && self.research.is_empty() && self.offers.is_empty()
     }
 
-    pub(crate) fn blueprint_entry(&self, name: &str) -> Option<&Lua> {
-        self.blueprints.get(name)
-    }
-
     /// The Clan Dojo lab that researches `name` ("Banshee" → "Tenno Lab").
     pub fn research_lab(&self, name: &str) -> Option<&str> {
         self.research.get(name).map(String::as_str)
@@ -285,6 +281,37 @@ pub struct Source {
 
 fn source(kind: &'static str, place: impl Into<String>, detail: impl Into<String>) -> Source {
     Source { kind, place: place.into(), detail: detail.into(), chance: None, cost: None, vaulted: false, link: None }
+}
+
+/// One recommended place to farm a resource (`data/resource_farms.json`, built by
+/// `scripts/gen_resource_farms.py`).
+#[derive(serde::Deserialize)]
+struct Farm {
+    kind: String,
+    place: String,
+    detail: String,
+}
+
+static FARMS: std::sync::LazyLock<HashMap<String, Vec<Farm>>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../data/resource_farms.json")).expect("bundled resource_farms.json is valid")
+});
+
+/// The recommended places to farm a resource, best first; `None` when it isn't on the list.
+fn farm_sources(resource: &str) -> Option<Vec<Source>> {
+    let farms = FARMS.get(resource)?;
+    Some(
+        farms
+            .iter()
+            .map(|f| {
+                let kind = match f.kind.as_str() {
+                    "mission" => "mission",
+                    "vendor" => "vendor",
+                    _ => "activity",
+                };
+                source(kind, f.place.clone(), f.detail.clone())
+            })
+            .collect(),
+    )
 }
 
 fn vendor_place(name: &str) -> Option<&'static str> {
@@ -500,14 +527,20 @@ pub struct BlueprintRecipe {
     ingredients: Vec<BlueprintIngredient>,
     required_rank: u32,
     player_rank: Option<i64>,
+    /// The Credits cost, also the last ingredient row when above 0.
+    #[serde(skip)]
+    credits: i64,
 }
 
 #[derive(Debug, Serialize)]
 pub struct BlueprintIngredient {
-    name: String,
-    image: Option<String>,
-    needed: i64,
-    owned: Option<i64>,
+    /// The item's path when known (Build Plans combines ingredients by it).
+    #[serde(skip)]
+    pub(crate) path: Option<String>,
+    pub(crate) name: String,
+    pub(crate) image: Option<String>,
+    pub(crate) needed: i64,
+    pub(crate) owned: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -534,7 +567,8 @@ impl BlueprintRecipe {
 
     fn with_credits(mut self, cost: i64, balance: Option<i64>) -> Self {
         if cost > 0 {
-            self.ingredients.push(BlueprintIngredient { name: "Credits".into(), image: None, needed: cost, owned: balance });
+            self.credits = cost;
+            self.ingredients.push(BlueprintIngredient { path: None, name: "Credits".into(), image: None, needed: cost, owned: balance });
         }
         self
     }
@@ -574,6 +608,15 @@ impl<'a> BlueprintRecipes<'a> {
         }
     }
 
+    /// A blueprint's ingredients (without the Credits row) and its Credits cost, for Build Plans.
+    pub(crate) fn costs(&self, path: &str) -> Option<(Vec<BlueprintIngredient>, i64)> {
+        let mut recipe = self.recipe(path)?;
+        if recipe.credits > 0 {
+            recipe.ingredients.pop();
+        }
+        Some((recipe.ingredients, recipe.credits))
+    }
+
     pub fn readiness(&self, path: &str) -> BlueprintReadiness {
         self.recipe(path).map_or(BlueprintReadiness::Unknown, |recipe| recipe.readiness())
     }
@@ -592,6 +635,7 @@ impl<'a> BlueprintRecipes<'a> {
                 .iter()
                 .filter(|part| part.path != path)
                 .map(|part| BlueprintIngredient {
+                    path: Some(part.path.clone()),
                     name: index.display_name(&part.path),
                     image: index.get(&part.path).and_then(|item| item.image.clone()),
                     needed: i64::from(part.count),
@@ -601,7 +645,7 @@ impl<'a> BlueprintRecipes<'a> {
             if !ingredients.is_empty() {
                 let credits = index.build_of(product_path).map_or(0, |build| build.credits);
                 let credits = if credits > 0 { credits } else { wiki.blueprints.get(name).and_then(|entry| entry.n("Credits")).unwrap_or(0) };
-                return Some(BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(credits, self.credits));
+                return Some(BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank, credits: 0 }.with_credits(credits, self.credits));
             }
         }
 
@@ -628,13 +672,14 @@ impl<'a> BlueprintRecipes<'a> {
             .ingredients
             .into_iter()
             .map(|part| BlueprintIngredient {
+                owned: part.path.as_ref().map(|_| part.owned),
+                path: part.path,
                 name: part.name,
                 image: part.image,
                 needed: part.needed,
-                owned: part.path.map(|_| part.owned),
             })
             .collect();
-        let recipe = BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank }.with_credits(recipe.credits, self.credits);
+        let recipe = BlueprintRecipe { ingredients, required_rank, player_rank: self.player_rank, credits: 0 }.with_credits(recipe.credits, self.credits);
         (!recipe.ingredients.is_empty()).then_some(recipe)
     }
 }
@@ -664,9 +709,14 @@ pub fn detail(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &str) ->
             let mut sources = drop_sources(index, index.drops(&p.path), &vendors);
             let mut recipe = None;
             let kind = if resource {
-                // Resources: the likeliest drops only.
-                sources.sort_by(|a, b| b.chance.partial_cmp(&a.chance).unwrap_or(std::cmp::Ordering::Equal));
-                sources.truncate(5);
+                // Resources: the recommended farms when the hand list has them, else the
+                // likeliest drops.
+                if let Some(farms) = farm_sources(&p.name) {
+                    sources = farms;
+                } else {
+                    sources.sort_by(|a, b| b.chance.partial_cmp(&a.chance).unwrap_or(std::cmp::Ordering::Equal));
+                    sources.truncate(5);
+                }
                 "resource"
             } else if main {
                 sources.extend(wiki_sources(wiki, &item.name));
@@ -770,6 +820,19 @@ pub fn get_blueprint_recipe(shared: State<'_, Arc<Shared>>, path: String) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_farms_are_bundled_and_complete() {
+        let cells = farm_sources("Orokin Cell").unwrap();
+        assert_eq!((cells[0].kind, cells[0].place.as_str(), cells[0].detail.as_str()), ("mission", "Gabii", "Ceres · Survival"));
+        let kuva = farm_sources("Kuva").unwrap();
+        assert!(kuva.iter().any(|s| s.place == "Taveuni") && kuva.iter().any(|s| s.place == "Tamu"));
+        assert!(farm_sources("Fish Meat").is_none());
+        for (name, farms) in FARMS.iter() {
+            assert!((1..=5).contains(&farms.len()), "{name}: 1-5 places");
+            assert!(farms.iter().all(|f| !f.place.is_empty() && !f.detail.is_empty()), "{name}");
+        }
+    }
     use crate::translate::parse;
 
     fn drop(location: &str, chance: f64) -> Drop {

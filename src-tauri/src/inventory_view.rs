@@ -32,6 +32,22 @@ pub struct Tile {
     pub readiness: Option<BlueprintReadiness>,
     /// What a part builds: "warframe", "weapon", "companion" or "other".
     pub builds: &'static str,
+    /// Prime parts: every relic that drops it (or, for a built Warframe part, its blueprint).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relics: Vec<PartRelic>,
+}
+
+/// A relic a prime part drops from.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PartRelic {
+    /// Without refinement or " Relic": "Lith S8", "Requiem I".
+    pub name: String,
+    /// The part's rarity in this relic: "Common", "Uncommon" or "Rare".
+    pub rarity: &'static str,
+    pub vaulted: bool,
+    /// Copies held, every refinement counted.
+    pub owned: i64,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -171,6 +187,38 @@ fn reward_rarities(chances: &[f64]) -> Vec<&'static str> {
     out
 }
 
+/// Every relic reward's path → the relics that drop it: owned first, then unvaulted, then by era
+/// and name.
+fn part_relics(index: &ItemIndex, owned: &HashMap<&str, i64>) -> HashMap<String, Vec<PartRelic>> {
+    let mut out: HashMap<String, Vec<PartRelic>> = HashMap::new();
+    for (base, rewards) in index.relics() {
+        let chances: Vec<f64> = rewards.iter().map(|r| r.chance).collect();
+        let vaulted = index
+            .path_by_name(&format!("{base} Intact"))
+            .and_then(|p| index.get(p))
+            .is_some_and(|i| i.vaulted);
+        let name = base.strip_suffix(" Relic").unwrap_or(base);
+        for (reward, rarity) in rewards.iter().zip(reward_rarities(&chances)) {
+            out.entry(reward.path.clone()).or_default().push(PartRelic {
+                name: name.to_string(),
+                rarity,
+                vaulted,
+                owned: owned.get(base).copied().unwrap_or(0),
+            });
+        }
+    }
+    for list in out.values_mut() {
+        list.sort_by(|a, b| {
+            (b.owned > 0)
+                .cmp(&(a.owned > 0))
+                .then(a.vaulted.cmp(&b.vaulted))
+                .then_with(|| era_rank(a.name.split(' ').next().unwrap_or("")).cmp(&era_rank(b.name.split(' ').next().unwrap_or(""))))
+                .then_with(|| natural_cmp(&a.name, &b.name))
+        });
+    }
+    out
+}
+
 /// Compares names so "Lith S2" sorts before "Lith S10".
 fn natural_cmp(a: &str, b: &str) -> Ordering {
     let chunks = |s: &str| -> Vec<(bool, String)> {
@@ -268,6 +316,18 @@ pub fn build(index: &ItemIndex, wiki: &WikiData, current: &Flat) -> InventoryDat
         }
     }
 
+    let relic_owned: HashMap<&str, i64> = relics.values().map(|r| (r.name.as_str(), r.total)).collect();
+    let sources = part_relics(index, &relic_owned);
+    for tile in data.parts.iter_mut().filter(|t| t.prime) {
+        // Relics drop Warframe part *blueprints*; a built `…Component` comes from the same relics.
+        let dropped = tile.path.strip_suffix("Component").map(|p| format!("{p}Blueprint"));
+        tile.relics = sources
+            .get(tile.path.as_str())
+            .or_else(|| dropped.as_deref().and_then(|p| sources.get(p)))
+            .cloned()
+            .unwrap_or_default();
+    }
+
     for row in relics.values_mut() {
         let rewards = index.relic_rewards(&row.name);
         let chances: Vec<f64> = rewards.iter().map(|r| r.chance).collect();
@@ -360,6 +420,7 @@ fn part_tile(index: &ItemIndex, path: &str, count: i64, blueprint: bool) -> Tile
         prime: name.contains("Prime"),
         readiness: None,
         builds: index.parent_file_of_part(path).map_or_else(|| builds_from_path(path), builds_from_file),
+        relics: Vec::new(),
         name,
     }
 }
@@ -377,6 +438,7 @@ fn misc_tile(index: &ItemIndex, path: &str, count: i64) -> Tile {
         prime: name.contains("Prime"),
         readiness: None,
         builds: "other",
+        relics: Vec::new(),
         name,
     }
 }
@@ -519,6 +581,12 @@ mod tests {
         assert_eq!(barrel.readiness, None);
         assert_eq!((data.parts[1].kind.as_str(), data.parts[1].builds), ("Blueprint", "warframe"));
         assert_eq!(data.parts[1].readiness, Some(BlueprintReadiness::Unknown));
+        assert_eq!(
+            barrel.relics,
+            vec![PartRelic { name: "Lith S8".into(), rarity: "Common", vaulted: true, owned: 57 }],
+            "prime parts list the relics they drop from"
+        );
+        assert!(data.parts[1].relics.is_empty(), "not prime");
 
         let relic_names: Vec<&str> = data.relics.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(relic_names, ["Lith S8", "Lith S10", "Axi A1"], "era order, then natural order");
