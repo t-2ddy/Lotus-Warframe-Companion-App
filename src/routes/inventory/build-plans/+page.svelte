@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import Check from "@lucide/svelte/icons/check";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Plus from "@lucide/svelte/icons/plus";
   import X from "@lucide/svelte/icons/x";
@@ -84,8 +85,11 @@
     }
     if (credits > 0) rows.set("credits", { path: null, name: "Credits", image: "/icons/credits.png",
       needed: credits, owned: data?.credits ?? null });
+    const order = (item: Material) => item.owned === null ? 1 : item.owned < item.needed ? 0 : 2;
+    const items = [...rows.entries()].sort(([, a], [, b]) => order(a) - order(b) || a.name.localeCompare(b.name));
     return {
-      items: [...rows.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name)),
+      items,
+      covered: items.filter(([, item]) => item.owned !== null && item.owned >= item.needed).length,
       unknownCosts,
     };
   });
@@ -118,7 +122,7 @@
 
 <a class="back" href="/inventory"><ArrowLeft size={16} /> Inventory</a>
 <h1>Build Plans</h1>
-<p class="muted intro">Save one craft per blueprint and check your materials against the combined cost.</p>
+<p class="muted intro">Combine materials for one craft of each saved blueprint</p>
 
 {#if failed}
   <p role="status" class="muted">{data ? "Couldn’t refresh your inventory. These counts are from the last load." : "Couldn’t load your inventory."}
@@ -133,7 +137,7 @@
         <h2 id="blueprints-heading">Blueprints <span class="muted">{selected.length}</span></h2>
         <form onsubmit={(event) => { event.preventDefault(); add(); }}>
           <label>
-            <span>Find an owned blueprint</span>
+            <span>Owned blueprints</span>
             <input type="search" placeholder="Search by name" bind:value={query} oninput={() => (choice = "")} />
           </label>
           <div class="add">
@@ -168,26 +172,35 @@
       {#if storageFailed}<p class="empty muted" role="status">Couldn’t save these plans to this device.</p>{/if}
     </section>
 
-    <section aria-labelledby="materials-heading">
+    <section class="shopping" aria-labelledby="materials-heading">
       <header>
         <h2 id="materials-heading">Shopping list</h2>
-        {#if selected.length}<p class="muted">Counts include materials for one craft of each saved blueprint.</p>{/if}
+        {#if shopping.items.length}<span class="summary muted">{shopping.covered}/{shopping.items.length} covered</span>{/if}
       </header>
       {#if shopping.items.length}
+        <div class="columns muted" aria-hidden="true">
+          <span>Material</span><span>Owned / needed</span>
+        </div>
         <ul>
           {#each shopping.items as [key, item] (key)}
             {@const missing = item.owned === null ? null : Math.max(0, item.needed - item.owned)}
+            {@const fill = item.owned === null ? 0 : Math.min(100, Math.max(0, item.owned / item.needed * 100))}
+            {@const ownedText = item.owned === null ? "Stock unknown" : `${number.format(item.owned)} owned`}
+            {@const neededText = `${number.format(item.needed)} needed`}
+            {@const stockText = missing === null ? `${ownedText}, ${neededText}`
+              : `${ownedText}, ${neededText}, ${missing === 0 ? "enough" : `${number.format(missing)} short`}`}
             <li class="material">
               <div class="art">
                 {#if item.image}<img src={item.image.startsWith("/icons/") ? item.image : imageUrl(item.image)}
                   alt="" loading="lazy" onerror={hideOnError} />{/if}
               </div>
-              <div class="item">
-                <strong>{item.name}</strong>
-                <span class="muted">{item.owned === null ? "Stock unknown" : `${number.format(item.owned)} owned`} · {number.format(item.needed)} needed</span>
-              </div>
-              <span class="amount" class:complete={missing === 0} class:short={missing !== null && missing > 0}>
-                {missing === null ? "Unknown" : missing === 0 ? "Enough" : `${number.format(missing)} short`}
+              <strong class="material-name">{item.name}</strong>
+              <span class="sr-only">{stockText}</span>
+              <span class="stock" title={stockText} aria-hidden="true">
+                <span class="amount"><span>{item.owned === null ? "—" : number.format(item.owned)}</span><span class="required">/{number.format(item.needed)}</span></span>
+                <span class="ring" class:complete={missing === 0} class:unknown={missing === null} style:--fill={`${fill}%`}>
+                  {#if missing === 0}<Check size={12} strokeWidth={2} />{/if}
+                </span>
               </span>
             </li>
           {/each}
@@ -207,13 +220,15 @@
 <style>
   .back { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 13px; }
   h1 { margin: 8px 0 4px; }
-  h2 { margin: 0; font-size: 17px; }
+  h2 { margin: 0; font-size: 17px; font-weight: 600; }
   .intro { margin: 0 0 16px; }
   .muted { color: var(--muted); font-size: 13px; }
-  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+  .board { display: grid; gap: 16px; align-items: start; }
+  @media (min-width: 1024px) {
+    .board { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+  }
   section { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
   header { padding: 12px 16px; }
-  header p { margin: 4px 0 0; }
   h2 span { margin-left: 4px; }
   form, label { display: grid; gap: 8px; }
   form { margin-top: 12px; }
@@ -223,6 +238,7 @@
   select { min-width: 0; flex: 1; }
   button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--line-strong); }
+  :is(button, input, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .55; cursor: default; }
   .remove { padding: 4px; width: 32px; color: var(--muted); }
   ul { list-style: none; padding: 0; margin: 0; }
@@ -231,8 +247,31 @@
   .art img { width: 100%; height: 100%; object-fit: contain; }
   .item { display: grid; gap: 4px; overflow-wrap: anywhere; }
   strong { font-weight: 600; }
-  .amount { font-size: 13px; color: var(--muted); text-align: end; font-variant-numeric: tabular-nums; }
-  .complete { color: var(--good); }
-  .short { color: var(--text); }
+  .shopping { container-type: inline-size; }
+  .shopping header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+  .summary, .amount { font-variant-numeric: tabular-nums; }
+  .columns { display: flex; justify-content: space-between; gap: 8px; padding: 4px 48px 8px 16px; }
+  .material { grid-template-columns: 32px minmax(0, 1fr) auto; min-height: 48px; }
+  .material .art { width: 32px; height: 32px; }
+  .material-name { overflow-wrap: anywhere; }
+  .stock { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 8px; max-inline-size: min(52cqi, 256px); }
+  .amount { font-size: 13px; text-align: end; overflow-wrap: anywhere; }
+  .required { color: var(--muted); }
+  .ring {
+    --ring-color: var(--accent);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: conic-gradient(var(--ring-color) 0 var(--fill), var(--line-strong) var(--fill) 100%);
+    color: var(--ring-color);
+  }
+  .ring::before { content: ""; position: absolute; inset: 2px; border-radius: inherit; background: var(--surface); }
+  .ring :global(svg) { position: relative; }
+  .ring.complete { --ring-color: var(--good); }
+  .ring.unknown { background: none; border: 1px dashed var(--muted); }
+  .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
   .empty { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
 </style>
