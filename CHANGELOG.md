@@ -5,6 +5,28 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-12-01
+
+### Changed
+- Mastery Helper: the "From relics" tab is now "Relics" and "With platinum" is now "Trading".
+- Inventory: tabs are text with an underline on the current one instead of a filled blue button.
+- Inventory: Ready / Short / MR lock are small chips like Mastery Helper's "Foundry" and
+  "Inventory" chips, on cards and in the item popup.
+- Inventory: when the header folds the filters away, a "Filtered:" line shows what's on, each
+  removable, with Clear. Empty results name the filters causing them ("No parts match Prime +
+  Warframe") with a Clear filters link.
+- Inventory: larger text on Parts, Mods and Arcanes cards; on Parts cards the picture is centred
+  between the card's top and the item name.
+- Mastery Helper: the Intrinsics list sits under its ring like the other boxes.
+
+### Fixed
+- Inventory: relic and Prime Set rows open from the keyboard (their name is a button that says
+  whether it's expanded); filter chips announce which is selected; tabs move with the arrow keys;
+  search and dropdowns show a focus ring.
+- Popups keep keyboard focus inside them (Tab wraps) instead of reaching the page behind.
+- Rivens: the search, Grade and Sort controls stay on the right, on the same row as the tabs,
+  instead of wrapping onto their own line at the left on narrower windows.
+
 ## [1.3.0] — 2026-11-30
 
 ### Changed

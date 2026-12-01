@@ -7,6 +7,16 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.3.1",
+    fixes: [
+      "Inventory: when you scroll and the filters fold away, a line shows which are on, with Clear. Empty results say which filters hid everything.",
+      "Inventory: Ready and Short are small tags, cards have larger text, and the tabs are simpler.",
+      "Inventory: relic and Prime Set rows, filter chips and tabs work with the keyboard; popups keep the keyboard inside them.",
+      "Mastery Helper: the tabs are now Relics and Trading, and the Intrinsics list sits under its ring.",
+      "Rivens: search, Grade and Sort stay on the right of the tabs instead of dropping to their own line.",
+    ],
+  },
+  {
     version: "1.3.0",
     fixes: [
       "Inventory: Build Plans is now a side panel. Search any craftable item and see the resources your plans need combined.",
