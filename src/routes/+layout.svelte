@@ -67,7 +67,7 @@
   // scroll position: start each page at the top.
   let contentEl = $state<HTMLElement | null>(null);
   afterNavigate(({ from, to }) => {
-    if (contentEl && from?.url.pathname !== to?.url.pathname) contentEl.scrollTop = 0;
+    if (contentEl && from?.url?.pathname !== to?.url?.pathname) contentEl.scrollTop = 0;
   });
 
   const status = $derived(pipeline.status);
@@ -122,7 +122,7 @@
       {#each nav as item}
         <li>
           {#if item.href}
-            <a href={item.href} class:active={page.url.pathname === item.href}>
+            <a href={item.href} class:active={page.url.pathname === item.href || page.url.pathname.startsWith(item.href + "/")}>
               {@render navIcon(item.icon, item.iconScale)}{item.label}
             </a>
           {:else}

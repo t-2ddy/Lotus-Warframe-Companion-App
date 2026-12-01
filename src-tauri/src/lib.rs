@@ -1,5 +1,6 @@
 pub mod acquisition;
 pub mod arbitration;
+mod build_plans;
 pub mod capture;
 pub mod ducanator;
 pub mod foundry;
@@ -86,6 +87,7 @@ pub fn run() {
             foundry::set_favorite,
             acquisition::get_item_detail,
             inventory_view::get_inventory,
+            build_plans::get_build_plans,
             market::request_prices,
             market::item_names,
             ducanator::get_ducanator,

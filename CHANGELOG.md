@@ -5,6 +5,9 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Added
+- Inventory: save blueprints in Build Plans and see one shopping list for their combined costs.
+
 ## [1.1.2] — 2026-11-28
 
 ### Fixed
