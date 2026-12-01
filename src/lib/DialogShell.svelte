@@ -24,13 +24,36 @@
   } = $props();
 
   const titleId = `dialog-title-${Math.random().toString(36).slice(2, 8)}`;
+
+  let dialogEl = $state<HTMLElement>();
+
+  /** Escape closes; Tab stays inside the popup (wrapping at either end) instead of reaching the
+   *  page behind it. */
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "Escape") return onclose();
+    if (e.key !== "Tab" || !dialogEl) return;
+    const items = [...dialogEl.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea, [tabindex]:not([tabindex="-1"])',
+    )].filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const inside = dialogEl.contains(document.activeElement);
+    if (e.shiftKey && (document.activeElement === first || !inside)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && onclose()} />
+<svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} bind:this={dialogEl}>
     <header class="dialog-head">
       {#if art}<span class="dialog-art">{@render art()}</span>{/if}
       <div class="head-text">

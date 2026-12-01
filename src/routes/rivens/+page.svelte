@@ -273,9 +273,11 @@
 {/if}
 
 <style>
+  /* One row: tabs on the left, search and selects on the right. When it's tight the search
+     box gives up width first, then the tabs wrap inside their own column. */
   .toolbar {
     display: flex;
-    flex-wrap: wrap;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 14px;
@@ -285,6 +287,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .tabs button,
@@ -320,6 +324,14 @@
     display: flex;
     gap: 8px;
     align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  /* A select is as wide as its longest option ("Grade: Collecting data"); the chosen value is
+     usually short, so cap it. */
+  .tools select {
+    max-width: 150px;
   }
 
   input[type="search"] {
@@ -329,7 +341,10 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     padding: 6px 10px;
+    /* Gives up width before the tabs have to wrap. */
+    flex: 0 1 220px;
     width: 220px;
+    min-width: 140px;
   }
 
   .muted {

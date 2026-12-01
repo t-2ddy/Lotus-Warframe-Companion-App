@@ -80,8 +80,8 @@
   type Mode = "easy" | "relics" | "platinum" | "market" | "dojo" | "trees";
   const MODES: { id: Mode; label: string }[] = [
     { id: "easy", label: "Easy" },
-    { id: "relics", label: "From relics" },
-    { id: "platinum", label: "With platinum" },
+    { id: "relics", label: "Relics" },
+    { id: "platinum", label: "Trading" },
     { id: "market", label: "Market" },
     { id: "dojo", label: "Dojo" },
     { id: "trees", label: "Crafting trees" },
@@ -1065,13 +1065,13 @@
     text-align: center;
   }
 
-  /* The ring goes above the rows when the box is too narrow for both side by side. */
+  /* The ring always sits above its rows, in every box alike (a short list like Intrinsics would
+     otherwise fit beside it). */
   .box-body {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 12px 16px;
+    gap: 12px;
   }
 
   .ring-wrap {

@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import Check from "@lucide/svelte/icons/check";
   import Plus from "@lucide/svelte/icons/plus";
+  import X from "@lucide/svelte/icons/x";
   import ClipboardList from "@lucide/svelte/icons/clipboard-list";
   import BuildPlansPanel from "$lib/BuildPlansPanel.svelte";
   import { addPlans, plans, setPlansOpen } from "$lib/buildPlans.svelte";
@@ -307,6 +308,59 @@
   let arcaneRarity = $state("");
   let miscType = $state("");
 
+  const BUILDS_LABELS: Record<string, string> = { warframe: "Warframe", weapon: "Weapon", companion: "Companion", other: "Other" };
+  const KIND_LABELS: Record<string, string> = { Blueprint: "Blueprints", Part: "Parts" };
+
+  /** The filters on in the current tab (and the search), named as their chips are, each with
+   *  a way to switch it off. Shown when the header folds the filter row away, and in empty states. */
+  const activeFilters = $derived.by(() => {
+    const on: { name: string; clear: () => void }[] = [];
+    const add = (value: string, name: string, clear: () => void) => value && on.push({ name, clear });
+    if (tab === "parts") {
+      add(partKind, KIND_LABELS[partKind] ?? partKind, () => (partKind = ""));
+      add(partPrime, partPrime, () => (partPrime = ""));
+      add(partBuilds, BUILDS_LABELS[partBuilds] ?? partBuilds, () => (partBuilds = ""));
+    } else if (tab === "sets") {
+      add(setVaulted, setVaulted, () => (setVaulted = ""));
+    } else if (tab === "relics") {
+      add(relicEra, relicEra, () => (relicEra = ""));
+      add(relicVaulted, relicVaulted, () => (relicVaulted = ""));
+    } else if (tab === "mods") {
+      add(modType, modType, () => (modType = ""));
+      add(modRarity, modRarity, () => (modRarity = ""));
+    } else if (tab === "arcanes") {
+      add(arcaneType, arcaneType, () => (arcaneType = ""));
+      add(arcaneRarity, arcaneRarity, () => (arcaneRarity = ""));
+    } else {
+      add(miscType, miscType, () => (miscType = ""));
+    }
+    add(search.trim(), `“${search.trim()}”`, () => (search = ""));
+    return on;
+  });
+
+  /** Tabs follow the ARIA tabs pattern: one Tab stop, arrow keys (and Home/End) move between them. */
+  function tabKeys(e: KeyboardEvent) {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    tab = TABS[(next + TABS.length) % TABS.length].id;
+    void tick().then(() => document.getElementById(`tab-${tab}`)?.focus());
+  }
+
+  function clearFilters() {
+    for (const f of activeFilters) f.clear();
+  }
+
+  const EMPTY_NOUN: Record<string, string> = {
+    parts: "parts",
+    sets: "prime sets",
+    relics: "relics",
+    mods: "mods",
+    arcanes: "arcanes",
+    misc: "items",
+  };
+
   let expanded = $state<Record<string, boolean>>({});
 
   let loadFailed = $state(false);
@@ -488,12 +542,21 @@
   <div class="filter-group" role="group" aria-label={label}>
     <span class="filter-label">{label}</span>
     <div class="chip-group">
-      <button class:selected={value === ""} onclick={() => set("")}>All</button>
+      <button class:selected={value === ""} aria-pressed={value === ""} onclick={() => set("")}>All</button>
       {#each options as o}
-        <button class:selected={value === o} onclick={() => set(value === o ? "" : o)}>{labels?.[o] ?? o}</button>
+        <button class:selected={value === o} aria-pressed={value === o} onclick={() => set(value === o ? "" : o)}>{labels?.[o] ?? o}</button>
       {/each}
     </div>
   </div>
+{/snippet}
+
+{#snippet emptyState()}
+  {#if activeFilters.length}
+    No {EMPTY_NOUN[tab]} match {activeFilters.map((f) => f.name).join(" + ")}.
+    <button type="button" class="link-button" onclick={clearFilters}>Clear filters</button>
+  {:else}
+    No {EMPTY_NOUN[tab]} in your last capture.
+  {/if}
 {/snippet}
 
 {#snippet select(label: string, options: string[], value: string, set: (v: string) => void)}
@@ -560,9 +623,16 @@
 
 <header class="inv-head" class:compact={compactHead} bind:this={headEl} bind:offsetHeight={headHeight}>
 <div class="toolbar">
-  <div class="tabs" role="tablist">
+  <div class="tabs" role="tablist" aria-label="Inventory sections" tabindex="-1" onkeydown={tabKeys}>
     {#each TABS as t}
-      <button role="tab" aria-selected={tab === t.id} class:active={tab === t.id} onclick={() => (tab = t.id)}>
+      <button
+        role="tab"
+        id="tab-{t.id}"
+        aria-selected={tab === t.id}
+        tabindex={tab === t.id ? 0 : -1}
+        class:active={tab === t.id}
+        onclick={() => (tab = t.id)}
+      >
         {t.label}<span class="count">{counts[t.id]}</span>
       </button>
     {/each}
@@ -587,6 +657,17 @@
   </div>
 </div>
 
+{#if compactHead && activeFilters.length}
+  <div class="filter-summary" role="status">
+    <span class="muted">Filtered:</span>
+    {#each activeFilters as f (f.name)}
+      <button type="button" class="filter-pill" onclick={f.clear} aria-label="Remove filter {f.name}">
+        {f.name}<X size={12} strokeWidth={2} aria-hidden="true" />
+      </button>
+    {/each}
+    <button type="button" class="link-button" onclick={clearFilters}>Clear</button>
+  </div>
+{/if}
 <div class="filters-fold" inert={compactHead}>
 <div class="fold-inner">
 <div class="filters">
@@ -672,7 +753,7 @@
           use:watchPrice={priceKey(s.path, 0)}
         >
           <td class="set-icon-cell"><span class="set-icon">{@render image(s.image, "", s.overlay)}</span></td>
-          <td class="left name">{s.name}</td>
+          <td class="left name"><button type="button" class="row-toggle" aria-expanded={!!openSet[s.path]}>{s.name}</button></td>
           <td class="num total mid" class:zero={s.count === 0}>{s.count || "–"}</td>
           <td class="mid">{@render pricePair(p, "Lowest sell and highest buy for the whole set on warframe.market")}</td>
           <td>{#if s.vaulted}<span class="tag">Vaulted</span>{/if}</td>
@@ -700,7 +781,7 @@
           </tr>
         {/if}
       {:else}
-        <tr><td colspan="6" class="empty">No prime sets match.</td></tr>
+        <tr><td colspan="6" class="empty">{@render emptyState()}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -725,7 +806,7 @@
       {#each relics as r (r.name)}
         <tr class="relic-row" class:open={expanded[r.name]} onclick={() => (expanded[r.name] = !expanded[r.name])}>
           <td class="icon">{@render image(r.image, r.era)}</td>
-          <td class="left name">{r.name}</td>
+          <td class="left name"><button type="button" class="row-toggle" aria-expanded={!!expanded[r.name]}>{r.name}</button></td>
           {#each r.counts as c}<td class="num" class:zero={c === 0}>{c || "–"}</td>{/each}
           <td class="num total">{r.total}</td>
           <td>{#if r.vaulted}<span class="tag">Vaulted</span>{/if}</td>
@@ -751,7 +832,7 @@
           </tr>
         {/if}
       {:else}
-        <tr><td colspan="9" class="empty">No relics match.</td></tr>
+        <tr><td colspan="9" class="empty">{@render emptyState()}</td></tr>
       {/each}
     </tbody>
   </table>
@@ -797,7 +878,7 @@
         </div>
       </article>
     {:else}
-      <p class="empty">Nothing matches.</p>
+      <p class="empty">{@render emptyState()}</p>
     {/each}
   </div>
 {:else if tab === "mods"}
@@ -828,7 +909,7 @@
         </ul>
       </article>
     {:else}
-      <p class="empty">Nothing matches.</p>
+      <p class="empty">{@render emptyState()}</p>
     {/each}
   </div>
 {:else if tab === "arcanes"}
@@ -846,7 +927,7 @@
         <div class="ranks">{ranksText(m)}{#if m.maxRank !== null}<span class="muted"> / max R{m.maxRank}</span>{/if}</div>
       </article>
     {:else}
-      <p class="empty">Nothing matches.</p>
+      <p class="empty">{@render emptyState()}</p>
     {/each}
   </div>
 {:else}
@@ -875,7 +956,6 @@
           <span>{p.kind}</span>
           <!-- Unknown says nothing useful on a card; the popup still names it. -->
           {#if status && readiness !== "unknown"}
-            <span class="sep" aria-hidden="true">·</span>
             <span class="build-status {readiness}" title={status.description}>{status.label}</span>
           {/if}
         </div>
@@ -891,7 +971,7 @@
         {/if}
       </article>
     {:else}
-      <p class="empty">Nothing matches.</p>
+      <p class="empty">{@render emptyState()}</p>
     {/each}
   </div>
 {/if}
@@ -910,7 +990,7 @@
     {/snippet}
     {#snippet subtitle()}
       {selectedPart.count.toLocaleString()} owned · {selectedPart.kind}{#if status}
-        · <span class="build-status {readiness}" title={status.description}>{status.label}</span>{/if}
+        <span class="build-status {readiness}" title={status.description}>{status.label}</span>{/if}
     {/snippet}
     {#if selectedPart.kind === "Blueprint"}
       {#key selectedPart.path}
@@ -972,6 +1052,42 @@
     padding-top: 12px;
     border-bottom-color: var(--line);
     box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
+  }
+
+  /* While the filter row is folded: what's on, each removable, so nothing filters out of sight. */
+  .filter-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: -2px 0 8px;
+    font-size: 12.5px;
+  }
+
+  .filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px 2px 8px;
+    font-size: 12.5px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    border-color: var(--line-strong);
+  }
+
+  .link-button {
+    padding: 0 2px;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .link-button:hover {
+    background: none;
+    color: var(--text);
   }
 
   /* The filter row folds by its real height (grid rows 1fr → 0fr) while it fades, and unfolds
@@ -1098,11 +1214,30 @@
     border-color: var(--line-strong);
   }
 
+  /* Tabs read as text with an underline on the current one, so the item art carries the colour. */
+  .tabs {
+    gap: 2px;
+  }
+
+  .tabs button {
+    background: none;
+    border-color: transparent;
+    border-radius: 4px 4px 0 0;
+    color: var(--muted);
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+
+  .tabs button:hover {
+    background: none;
+    border-color: transparent;
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--line-strong);
+  }
+
   .tabs button.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: white;
+    color: var(--text);
     font-weight: 600;
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
 
   .chip-group button {
@@ -1137,6 +1272,25 @@
   select:focus {
     border-color: var(--accent);
     outline: none;
+  }
+
+  :is(input[type="search"], select, button):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* The row's name is its keyboard handle: Enter/Space click it, and the click reaches the row. */
+  .row-toggle {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+  }
+
+  .row-toggle:hover {
+    background: none;
   }
 
   .empty,
@@ -1288,9 +1442,17 @@
     text-align: center;
   }
 
+  /* The picture sits centred between the card's top and the name: spare height (a card in a row
+     with a two-line name) goes evenly above and below it, and the name's 8px matches the card's
+     8px top padding. */
   .grid.small.parts-grid .tile-image {
     width: 104px;
     height: 104px;
+    margin-block: auto;
+  }
+
+  .grid.small.parts-grid .parts-title {
+    margin-top: 4px;
   }
 
   .parts-grid .amount {
@@ -1299,21 +1461,19 @@
     padding: 0;
     background: none;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
 
   .parts-title {
     display: grid;
-    align-items: end;
     width: 100%;
-    min-height: 36px;
   }
 
   .parts-title h3 {
-    font-size: 14px;
-    line-height: 18px;
+    font-size: 16px;
+    line-height: 21px;
     overflow-wrap: anywhere;
     /* A line-clamped box shrinks to its text inside the grid; fill the row so it centres. */
     width: 100%;
@@ -1333,29 +1493,26 @@
     justify-content: center;
     align-items: center;
     flex-wrap: nowrap;
-    gap: 4px;
-    font-size: 12px;
-    line-height: 16px;
+    gap: 8px;
+    font-size: 13.5px;
+    line-height: 19px;
   }
 
-  /* Build status: a plain word after the kind, coloured only when it matters. */
+  /* Build status: a small chip after the kind (grey; only Ready is coloured), like Mastery Helper's "Foundry" / "Inventory"
+     chips: bold coloured text on a slightly lighter block. */
   .build-status {
     white-space: nowrap;
     font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: var(--surface-2);
     color: var(--muted);
   }
 
-  .sep {
-    color: var(--muted);
-    opacity: 0.6;
-  }
-
+  /* Ready is the one to act on: full green on a green-tinted block. */
   .build-status.buildable {
-    color: color-mix(in srgb, var(--good) 75%, var(--text));
-  }
-
-  .build-status.missing {
-    color: color-mix(in srgb, var(--bad) 70%, var(--text));
+    color: var(--good);
+    background: rgba(52, 211, 153, 0.14);
   }
 
   /* "+" on Parts cards: top left, opposite the count. Above the card's full-size open button. */
@@ -1600,7 +1757,7 @@
   }
 
   .wiki-total {
-    font-size: 13px;
+    font-size: 14px;
     color: var(--muted);
     margin-top: -4px;
   }
@@ -1624,7 +1781,7 @@
     border-radius: 6px;
     background: var(--surface-2);
     border: 1px solid var(--line);
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .rank-chips li.maxed {
@@ -1673,7 +1830,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .mod-drain {
@@ -1709,7 +1866,7 @@
   }
 
   .mod-name {
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 700;
     color: var(--rarity);
   }
@@ -1718,13 +1875,13 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.35;
     min-height: 2.7em;
   }
 
   .mod-compat {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.6px;
