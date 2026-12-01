@@ -439,7 +439,7 @@ pub fn get_inventory(shared: State<'_, Arc<Shared>>) -> Result<InventoryData, St
     let wiki = shared.wiki.read().unwrap().clone();
     let current = {
         let guard = shared.store.lock().unwrap();
-        let Some(store) = guard.as_ref() else { return Ok(InventoryData::default()) };
+        let store = guard.as_ref().ok_or("Inventory database is unavailable")?;
         let Some(account) = store.latest_account().map_err(|e| e.to_string())? else {
             return Ok(InventoryData::default());
         };

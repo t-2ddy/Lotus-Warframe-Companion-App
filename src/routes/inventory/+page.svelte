@@ -9,6 +9,7 @@
   import LockKeyhole from "@lucide/svelte/icons/lock-keyhole";
   import X from "@lucide/svelte/icons/x";
   import BlueprintIngredients from "$lib/BlueprintIngredients.svelte";
+  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
 
   const READINESS_LABELS = {
@@ -214,14 +215,22 @@
 
   let expanded = $state<Record<string, boolean>>({});
 
+  let loadFailed = $state(false);
+  let loading = $state(true);
   let inventoryRequest = 0;
+
   async function load() {
     const request = ++inventoryRequest;
+    loading = true;
     try {
       const inventory = await invoke<InventoryData>("get_inventory");
-      if (request === inventoryRequest) data = inventory;
+      if (request !== inventoryRequest) return;
+      data = inventory;
+      loadFailed = false;
     } catch {
-      // Keep the last inventory if a refresh fails.
+      if (request === inventoryRequest) loadFailed = true;
+    } finally {
+      if (request === inventoryRequest) loading = false;
     }
   }
 
@@ -534,8 +543,11 @@
   {/if}
 {/snippet}
 
+{#if loadFailed}
+  <DataLoadNotice label="inventory" stale={data !== null} {loading} retry={load} />
+{/if}
 {#if !data}
-  <p class="empty">Loading…</p>
+  {#if !loadFailed}<p class="muted" role="status">Loading inventory…</p>{/if}
 {:else if tab === "sets"}
   <table class="relics sets">
     <thead>
