@@ -609,7 +609,7 @@ fn relic_drops(index: &ItemIndex) -> HashMap<&str, Vec<(&str, f64)>> {
 }
 
 /// Relics the account holds, by name without refinement, with every refinement counted.
-fn owned_relic_counts<'a>(index: &'a ItemIndex, current: &'a Flat) -> HashMap<&'a str, i64> {
+pub(crate) fn owned_relic_counts<'a>(index: &'a ItemIndex, current: &'a Flat) -> HashMap<&'a str, i64> {
     let mut out: HashMap<&str, i64> = HashMap::new();
     for (path, n) in section(current, "MiscItems").filter(|(_, n)| *n > 0) {
         if let Some(i) = index.get(path).filter(|i| i.file == "Relics") {

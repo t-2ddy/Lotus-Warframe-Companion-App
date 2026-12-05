@@ -12,6 +12,7 @@
     place: string;
     detail: string;
     chance: number | null;
+    relicOwned: number | null;
     cost: string | null;
     vaulted: boolean;
     link: string | null;
@@ -214,11 +215,15 @@
     </ul>
   {/if}
   {#if relics.length}
-    <ul class="drops" class:flush>
+    <p class="relic-label muted" class:flush>Relic drop sources</p>
+    <ul class="drops" class:flush aria-label="Relic drop sources">
       {#each open ? relics : relics.slice(0, SHOWN_RELICS) as r}
-        <li class:vaulted={r.vaulted} title={r.vaulted ? "Vaulted relic" : "Drop chance at Intact"}>
+        <li class:unowned={r.relicOwned === 0} title={r.vaulted ? "Vaulted relic · Drop chance at Intact" : "Drop chance at Intact"}>
           <span class="relic">{r.place}</span>
           {#if r.chance !== null}<span class="chance">{chance(r.chance)}</span>{/if}
+          <span class="chance" title="Relic count across refinements in your last inventory capture">
+            {r.relicOwned === null ? "Stock unknown" : `${r.relicOwned.toLocaleString()} owned`}
+          </span>
         </li>
       {/each}
     </ul>
@@ -362,13 +367,6 @@
     font-size: 13px;
   }
 
-  /* Item-level sources sit under a heading, not under a part icon. */
-  .sources.flush,
-  .drops.flush,
-  .more.flush {
-    margin-left: 0;
-  }
-
   .sources li {
     display: flex;
     align-items: baseline;
@@ -433,9 +431,14 @@
     color: var(--muted);
   }
 
+  .relic-label {
+    margin: 8px 0 0 50px;
+    font-size: 12px;
+  }
+
   .drops {
     list-style: none;
-    margin: 8px 0 0 50px;
+    margin: 4px 0 0 50px;
     padding: 0;
     display: flex;
     flex-wrap: wrap;
@@ -453,8 +456,16 @@
     font-size: 13px;
   }
 
-  .drops li.vaulted {
-    opacity: 0.55;
+  .drops li.unowned {
+    color: var(--muted);
+  }
+
+  /* Align item-level sources with their heading. */
+  .sources.flush,
+  .relic-label.flush,
+  .drops.flush,
+  .more.flush {
+    margin-left: 0;
   }
 
   .relic {
