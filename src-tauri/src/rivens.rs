@@ -309,6 +309,14 @@ pub fn curse_base(s: &StatInfo) -> f64 {
     if curse_only(s) { s.value.abs() } else { s.value }
 }
 
+/// Whether a stat's number shows as a percentage of its value (`|val|% Zoom`: 0.452 → 45.2).
+/// Parry Angle too, though neither DE's label nor the card has a "%" (wiki, Riven Mods: "Bonus
+/// is a percentage despite not being shown as such in-game"): a card's "+90.2 Parry Angle" is
+/// 0.902, not 90.2, so taken as plain it fit no rank and was never read.
+pub fn shown_as_percent(label: &str) -> bool {
+    label.contains("|val|%") || label_name(label) == "Parry Angle"
+}
+
 /// A stat label without its number: `|val|% Zoom` → "Zoom".
 pub fn label_name(label: &str) -> String {
     let rest = label.replace("|val|", "");
@@ -366,7 +374,7 @@ pub(crate) fn stat_text(tag: &str, label: &str, value: f64) -> String {
     let number = if is_faction(tag) {
         format!("x{:.2}", 1.0 + value)
     } else {
-        let shown = if label.contains("|val|%") { value * 100.0 } else { value };
+        let shown = if shown_as_percent(label) { value * 100.0 } else { value };
         let rounded = (shown * 10.0).round() / 10.0;
         let sign = if rounded > 0.0 { "+" } else if rounded < 0.0 { "-" } else { "" };
         let abs = rounded.abs();
