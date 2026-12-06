@@ -7,6 +7,10 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.3.2",
+    fixes: ["Rivens: Parry Angle is read and graded instead of showing as \"not read\"."],
+  },
+  {
     version: "1.3.1",
     fixes: [
       "Inventory: when you scroll and the filters fold away, a line shows which are on, with Clear. Empty results say which filters hid everything.",

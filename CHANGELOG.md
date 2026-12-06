@@ -5,6 +5,13 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.3.2] — 2026-12-06
+
+### Fixed
+- Rivens: Parry Angle is read and graded. Cards show it as "+90.2 Parry Angle" with no "%", but
+  it is a percentage (wiki: Riven Mods), so the reader took it as 90.2 instead of 0.902, no rank
+  fit, and the stat was left as "not read". Owned rivens showed it as "+0.9" for the same reason.
+
 ## [1.3.1] — 2026-12-01
 
 ### Changed
