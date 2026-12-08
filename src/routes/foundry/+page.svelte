@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
   import ItemDetail from "$lib/ItemDetail.svelte";
+  import DataLoadNotice from "$lib/DataLoadNotice.svelte";
   import { cached, remember } from "$lib/pageCache";
 
   type Tab = "warframe" | "primary" | "secondary" | "melee" | "modular" | "arch" | "companion";
@@ -73,6 +74,9 @@
 
   // The last list shows at once; the fresh one replaces it a moment later.
   let data = $state<FoundryData | null>(cached<FoundryData>("foundry"));
+  let loadFailed = $state(false);
+  let loading = $state(true);
+  let request = 0;
   let tab = $state<Tab | "all">("all");
   let search = $state("");
   let filtersOpen = $state(false);
@@ -91,18 +95,27 @@
     { key: "incarnon", label: "Incarnon", test: (i) => i.incarnonCapable },
   ];
 
-  const load = () =>
-    invoke<FoundryData>("get_foundry")
-      .then((d) => {
-        data = d;
-        remember("foundry", d);
-      })
-      .catch(() => {});
+  async function load() {
+    const id = ++request;
+    loading = true;
+    try {
+      const next = await invoke<FoundryData>("get_foundry");
+      if (id !== request) return;
+      data = next;
+      remember("foundry", next);
+      loadFailed = false;
+    } catch {
+      if (id === request) loadFailed = true;
+    } finally {
+      if (id === request) loading = false;
+    }
+  }
 
   onMount(() => {
     load();
     const off = listen("inventory-updated", load);
     return () => {
+      ++request;
       off.then((f) => f());
     };
   });
@@ -219,8 +232,12 @@
   </div>
 </div>
 
+{#if loadFailed}
+  <DataLoadNotice label="foundry" stale={data !== null} {loading} retry={load} />
+{/if}
+
 {#if !data}
-  <p class="empty">Loading…</p>
+  {#if !loadFailed}<p class="empty" role="status">Loading…</p>{/if}
 {:else if !data.items.length}
   <p class="empty">Loading item data. This takes a moment the first time the app runs.</p>
 {:else}

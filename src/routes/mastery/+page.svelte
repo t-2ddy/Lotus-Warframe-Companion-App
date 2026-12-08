@@ -134,7 +134,7 @@
   let mode = $state<Mode>("easy");
   /** Lowest sell prices (rank 0) by part path. */
   let prices = $state<Record<string, PriceView>>({});
-  let pricesRequested = false;
+  const requestedPaths = new Set<string>();
 
   let loadFailed = $state(false);
   let loading = $state(true);
@@ -170,14 +170,15 @@
   /** Platinum mode needs every part's price to sort by cost, so it asks for all of them once.
    *  The backend fetches them at ~3 per second and keeps each for 2 weeks. */
   async function requestAllPrices() {
-    if (pricesRequested || !data) return;
-    pricesRequested = true;
-    const paths = [...new Set(data.platinum.flatMap((s) => s.buy.map((b) => b.path)))];
+    if (!data) return;
+    const paths = [...new Set(data.platinum.flatMap((s) => s.buy.map((b) => b.path)))].filter((p) => !requestedPaths.has(p));
+    if (!paths.length) return;
+    for (const p of paths) requestedPaths.add(p);
     try {
       const result = await invoke<PriceView[]>("request_prices", { keys: paths.map((path) => ({ path, rank: 0 })) });
       for (const p of result) prices[p.path] = p;
     } catch {
-      pricesRequested = false;
+      for (const p of paths) requestedPaths.delete(p);
     }
   }
 
