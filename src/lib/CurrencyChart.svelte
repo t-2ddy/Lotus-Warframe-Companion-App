@@ -5,6 +5,7 @@
    * button shows the chart full screen.
    */
   export type Day = { day: number; value: number; change: number };
+  import { focusTrap } from "$lib/focusTrap";
 
   let { label, icon, days }: { label: string; icon: string; days: Day[] } = $props();
 
@@ -188,12 +189,12 @@
 
 {#if expanded}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (expanded = false)}>
-    <section class="card big">
+    <div class="card big" role="dialog" aria-modal="true" aria-label="{label} chart" use:focusTrap>
       {@render header()}
       <div class="area fill" bind:clientWidth={bigWidth} bind:clientHeight={bigHeight}>
         {@render chart(bigWidth, bigHeight)}
       </div>
-    </section>
+    </div>
   </div>
 {/if}
 

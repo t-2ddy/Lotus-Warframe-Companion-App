@@ -1,5 +1,6 @@
 <script lang="ts">
   import { closeWhatsNew, whatsNew } from "$lib/whatsNewState.svelte";
+  import { focusTrap } from "$lib/focusTrap";
 
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape") closeWhatsNew();
@@ -9,7 +10,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && closeWhatsNew()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" use:focusTrap>
     <header>
       <img src="/lotus.png" alt="" />
       <h1 id="whats-new-title">Lotus updated{whatsNew.version ? ` to ${whatsNew.version}` : ""}</h1>

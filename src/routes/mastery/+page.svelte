@@ -6,6 +6,7 @@
   import { compact, hideOnError, imageUrl, markMissing } from "$lib/format";
   import CraftConstellation, { type CraftWeb } from "$lib/CraftConstellation.svelte";
   import ItemDetail from "$lib/ItemDetail.svelte";
+  import { focusTrap } from "$lib/focusTrap";
   import Check from "@lucide/svelte/icons/check";
 
   type Part = { path: string; name: string; image: string | null; overlay: string | null; needed: number; owned: number };
@@ -737,7 +738,7 @@
       {@const f = treeFocus}
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (treeFocus = null)}>
-        <div class="dialog tree-dialog" role="dialog" aria-modal="true" aria-labelledby="tree-title">
+        <div class="dialog tree-dialog" role="dialog" aria-modal="true" aria-labelledby="tree-title" use:focusTrap={{ active: !treeItem }}>
           <header class="dialog-head">
             {#if f.image}<img class="dialog-pic" src={imageUrl(f.image)} alt="" onerror={markMissing} />{/if}
             <div>
@@ -764,7 +765,7 @@
       {@const d = detail}
       <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (detail = null)}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="relic-detail-title">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="relic-detail-title" use:focusTrap>
           <header class="dialog-head">
             {#if d.image}<img class="dialog-pic" src={imageUrl(d.image)} alt="" onerror={markMissing} />{/if}
             <div>

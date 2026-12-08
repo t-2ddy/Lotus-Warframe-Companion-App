@@ -46,6 +46,7 @@
   import { friendlyError } from "$lib/errors";
   import { onMount } from "svelte";
   import BestStats from "$lib/BestStats.svelte";
+  import { focusTrap } from "$lib/focusTrap";
 
   type ListingStat = { text: string; positive: boolean; shared: boolean };
   type Listing = {
@@ -101,7 +102,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="popup" role="dialog" aria-modal="true" aria-label="{riven.weapon} {riven.name}">
+  <div class="popup" role="dialog" aria-modal="true" aria-label="{riven.weapon} {riven.name}" use:focusTrap>
     <header>
       <div>
         <h2>{riven.weapon} <span class="rname">{riven.name}</span></h2>
