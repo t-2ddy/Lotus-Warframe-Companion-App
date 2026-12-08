@@ -136,28 +136,49 @@
   let gameItems: Item[] = [];
   let rivenItems: Item[] = [];
   const toItem = (name: string, riven: boolean): Item => ({ name, lower: name.toLowerCase(), riven });
+  let namesRequest = 0;
+  let rivenRequest = 0;
+
+  async function loadNames() {
+    const id = ++namesRequest;
+    try {
+      const names = await invoke<string[]>("item_names");
+      if (id !== namesRequest) return;
+      gameItems = names.map((n) => toItem(n, false));
+    } catch {}
+  }
+
+  async function loadRivens() {
+    const id = ++rivenRequest;
+    try {
+      const page = await invoke<{ rivens: { weapon: string; name: string }[] }>("get_rivens");
+      if (id !== rivenRequest) return;
+      const names = new Set(page.rivens.filter((r) => r.name).map((r) => `${r.weapon} ${r.name}`));
+      rivenItems = [...names].map((n) => toItem(n, true));
+      owned = new Set([...names].map((n) => n.toLowerCase()));
+      for (const n of owned) seenRivens.add(n);
+      try {
+        localStorage.setItem(SEEN_RIVENS_KEY, JSON.stringify([...seenRivens]));
+      } catch {}
+      rivensLoaded = true;
+    } catch {}
+  }
+
   onMount(() => {
-    // Again when the item data finishes loading (it can arrive after the page opens).
-    const loadNames = () =>
-      invoke<string[]>("item_names")
-        .then((names) => (gameItems = names.map((n) => toItem(n, false))))
-        .catch(() => {});
-    loadNames();
-    const off = listen("inventory-updated", loadNames);
-    invoke<{ rivens: { weapon: string; name: string }[] }>("get_rivens")
-      .then((page) => {
-        const names = new Set(page.rivens.filter((r) => r.name).map((r) => `${r.weapon} ${r.name}`));
-        rivenItems = [...names].map((n) => toItem(n, true));
-        owned = new Set([...names].map((n) => n.toLowerCase()));
-        for (const n of owned) seenRivens.add(n);
-        try {
-          localStorage.setItem(SEEN_RIVENS_KEY, JSON.stringify([...seenRivens]));
-        } catch {}
-        rivensLoaded = true;
-      })
-      .catch(() => {});
+    void loadNames();
+    void loadRivens();
+    const offInventory = listen("inventory-updated", () => {
+      void loadNames();
+      void loadRivens();
+    });
+    const offRivenData = listen<{ state: string }>("riven-data", (e) => {
+      if (e.payload.state === "ready") void loadRivens();
+    });
     return () => {
-      off.then((f) => f());
+      ++namesRequest;
+      ++rivenRequest;
+      void offInventory.then((f) => f());
+      void offRivenData.then((f) => f());
     };
   });
 
