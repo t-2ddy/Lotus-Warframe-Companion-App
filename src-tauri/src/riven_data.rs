@@ -15,9 +15,10 @@
 //! family's riven weapon.
 //!
 //! Public Export Plus also lags DE's own Public Export for riven stats (October 2026: the spliced
-//! traits, Zoom on shotgun rivens), so DE's `ExportUpgrades_en.json` is checked too and any riven
-//! stat Public Export Plus lacks is added from it. DE's index (LZMA) names each file by its
-//! content hash, which stands in for an ETag.
+//! traits, Zoom on shotgun rivens), so DE's `ExportUpgrades_en.json` is checked too: stats Public
+//! Export Plus lacks are added from it, and its values replace Public Export Plus's (December 2026:
+//! Impact, Puncture and Slash went to 0.02 on every riven type). DE's index (LZMA) names each file
+//! by its content hash, which stands in for an ETag.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -55,6 +56,14 @@ const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// A card that doesn't fit triggers a check, at most this often.
 const MISFIT_GAP: Duration = Duration::from_secs(60 * 60);
 const PREFIX: &str = "/Lotus/Upgrades/Mods/Randomized/";
+/// Bumped when `build_data` changes what it makes from the same files, so a cache built by an
+/// older app is rebuilt. 2: DE's stat values replace Public Export Plus's.
+const BUILDER: u32 = 2;
+const BUILDER_FILE: &str = "builder";
+
+fn built_by_current(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(BUILDER_FILE)).ok().and_then(|t| t.trim().parse::<u32>().ok()) == Some(BUILDER)
+}
 
 /// What the Tools and Rivens pages show.
 #[derive(Debug, Clone, Serialize, Default)]
@@ -114,7 +123,8 @@ pub fn start(app: &AppHandle) {
         Some(DataStatus { state: "idle", built: rivens::data().built.clone(), source, checked_at, error: None });
     // Data built before DE's export was read misses its stats: check at once.
     let stale = checked_at.is_none_or(|t| now_ms() - t > MAX_AGE.as_millis() as i64)
-        || !dir.join("export").join(DE_UPGRADES).exists();
+        || !dir.join("export").join(DE_UPGRADES).exists()
+        || !built_by_current(&dir);
     if stale {
         std::thread::spawn(refresh);
     }
@@ -239,7 +249,7 @@ fn update(dir: &Path) -> Result<Option<Vec<String>>, String> {
             cached
         }
     };
-    if !changed && dir.join("rivens.json").exists() {
+    if !changed && dir.join("rivens.json").exists() && built_by_current(dir) {
         return Ok(None);
     }
 
@@ -257,6 +267,7 @@ fn update(dir: &Path) -> Result<Option<Vec<String>>, String> {
     let changes = differences(&rivens::data(), &new);
     let tmp = dir.join("rivens.json.tmp");
     std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, dir.join("rivens.json"))).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(dir.join(BUILDER_FILE), BUILDER.to_string());
     rivens::set_data(new);
     Ok(Some(changes))
 }
@@ -439,11 +450,18 @@ pub fn build_data(
                 }),
             );
         }
-        // Stats only DE's export has yet; its text is already in English.
+        // DE's export is current where Public Export Plus lags: its values win, and stats only it
+        // has are added (its text is already in English).
         let de_entries = de.and_then(|d| d.get(path)).and_then(|e| e.get("upgradeEntries")).and_then(Value::as_array);
         for e in de_entries.into_iter().flatten() {
-            let Some(tag) = e.get("tag").and_then(Value::as_str).filter(|t| !stats.contains_key(*t)) else { continue };
+            let Some(tag) = e.get("tag").and_then(Value::as_str) else { continue };
             let first = e.get("upgradeValues").and_then(Value::as_array).and_then(|v| v.first());
+            if let Some(known) = stats.get_mut(tag) {
+                if let Some(v) = first.and_then(|v| v.get("value")).and_then(Value::as_f64) {
+                    known["value"] = json!(single(v));
+                }
+                continue;
+            }
             let word = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
             stats.insert(
                 tag.to_string(),
@@ -598,11 +616,11 @@ mod tests {
     }
 
     #[test]
-    fn des_export_adds_the_stats_public_export_plus_lacks() {
+    fn des_export_adds_stats_and_updates_values() {
         // As DE ships it: one list, English text, float32 values, a line break inside a string.
         let de = b"{\"ExportUpgrades\":[{\"uniqueName\":\"/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare\",
             \"description\":[\"two\nlines\"],\"upgradeEntries\":[
-            {\"tag\":\"WeaponFireDamageMod\",\"prefixTag\":\"other\",\"suffixTag\":\"other\",\"upgradeValues\":[{\"value\":0.0099999998,\"locTag\":\"|val|% <DT_FIRE_COLOR>Hot\"}]},
+            {\"tag\":\"WeaponFireDamageMod\",\"prefixTag\":\"other\",\"suffixTag\":\"other\",\"upgradeValues\":[{\"value\":0.0199999996,\"locTag\":\"|val|% <DT_FIRE_COLOR>Hot\"}]},
             {\"tag\":\"WeaponGasDamageMod\",\"prefixTag\":\"cali\",\"suffixTag\":\"fel\",\"upgradeValues\":[{\"value\":0.0099999998,\"locTag\":\"|val|% <DT_GAS_COLOR>Gas\"}]},
             {\"tag\":\"WeaponZoomFovMod\",\"prefixTag\":\"hera\",\"suffixTag\":\"lis\",\"upgradeValues\":[{\"value\":0.0046660001,\"locTag\":\"|val|% Zoom\"}]}]},
             {\"uniqueName\":\"/Lotus/Upgrades/Mods/Other\",\"upgradeEntries\":[]}]}";
@@ -612,7 +630,8 @@ mod tests {
         let data = rivens::parse_data(&build_data(&u, &w, &d, Some(&de), &BTreeMap::new(), "a").to_string()).unwrap();
         let stats = &data.types["LotusRifleRandomModRare"].stats;
         let heat = &stats["WeaponFireDamageMod"];
-        assert_eq!((heat.label.as_str(), heat.prefix.as_str()), ("|val|% Heat", "igni"), "Public Export Plus's own stats stay");
+        assert_eq!((heat.label.as_str(), heat.prefix.as_str()), ("|val|% Heat", "igni"), "Public Export Plus's own text stays");
+        assert_eq!(heat.value, 0.02, "DE's newer value wins (as Impact/Puncture/Slash, December 2026)");
         let gas = &stats["WeaponGasDamageMod"];
         assert_eq!((gas.label.as_str(), gas.prefix.as_str(), gas.suffix.as_str(), gas.value), ("|val|% Gas", "cali", "fel", 0.01));
         assert_eq!(stats["WeaponZoomFovMod"].value, 0.004666);
