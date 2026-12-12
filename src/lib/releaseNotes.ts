@@ -7,6 +7,17 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.4.0",
+    fixes: [
+      "Rivens: traded, sold and newly bought rivens now update. The app sometimes kept reading an older copy of your inventory.",
+      "Rivens: Impact, Puncture and Slash use their new higher values.",
+      "Rivens: Zoom is the best negative on every gun, and a Zoom curse no longer lowers the grade.",
+      "Rivens: Burston and Ambassador show a new hand-picked ideal stats list, with spliced stats like Viral.",
+      "Overlay: press Ctrl+Tab and drag a riven panel by its title to move it. Double-click the title to put it back.",
+      "Overlay: card reading works even with a panel over the riven. Screen recorders no longer show the overlay.",
+    ],
+  },
+  {
     version: "1.3.2",
     fixes: ["Rivens: Parry Angle is read and graded instead of showing as \"not read\"."],
   },
