@@ -2,7 +2,7 @@
 //!
 //! The game receives its inventory from `inventory.php` as one large UTF-8 JSON document and
 //! holds the text only briefly after `OnInventoryResults` appears in EE.log. We search memory
-//! for the document's opening bytes, cut out the object, and keep the largest copy that parses.
+//! for the document's opening bytes, cut out the object, and keep the newest copy that parses.
 
 mod json;
 #[cfg(windows)]
@@ -79,9 +79,12 @@ pub fn find_inventory(src: &dyn MemorySource) -> (Option<Snapshot>, ScanStats) {
     // Starts already followed, and the spans of accepted copies (an anchor inside one needs no work).
     let mut tried = std::collections::HashSet::new();
     let mut found: Vec<(u64, u64)> = Vec::new();
+    // Older inventories can still be in memory next to the fresh one, and a newer inventory can be
+    // smaller (a riven traded away), so the newest sync wins; size only breaks ties.
+    let rank = |s: &Snapshot| (sync_stamp(&s.bytes), s.bytes.len());
     let keep = |snap: Snapshot, best: &mut Option<Snapshot>, found: &mut Vec<(u64, u64)>| {
         found.push((snap.address, snap.address + snap.bytes.len() as u64));
-        if best.as_ref().map_or(true, |b| snap.bytes.len() > b.bytes.len()) {
+        if best.as_ref().map_or(true, |b| rank(&snap) > rank(b)) {
             *best = Some(snap);
         }
     };
@@ -292,6 +295,15 @@ fn read_more(src: &dyn MemorySource, addr: u64, buf: &mut Vec<u8>, want: usize) 
     filled == start + want
 }
 
+/// The inventory's `LastInventorySync` ObjectId (24 hex digits, the first 8 a Unix time in
+/// seconds), so comparing two of them as text orders the copies by when the server sent them.
+pub fn sync_stamp(doc: &[u8]) -> Option<String> {
+    const KEY: &[u8] = br#""LastInventorySync":{"$oid":""#;
+    let at = memchr::memmem::find(doc, KEY)? + KEY.len();
+    let id = doc.get(at..at + 24)?;
+    id.iter().all(u8::is_ascii_hexdigit).then(|| String::from_utf8_lossy(id).to_ascii_lowercase())
+}
+
 fn check_inventory(doc: &[u8]) -> Result<(), String> {
     if doc.len() < MIN_DOC {
         return Err(format!("too small ({} bytes)", doc.len()));
@@ -349,6 +361,30 @@ mod tests {
         let mem = surround(&[&broken, &good]);
         let (snap, _) = find_inventory(&SliceSource(mem));
         assert_eq!(snap.unwrap().bytes, good);
+    }
+
+    fn synced_inventory(credits: u32, sync: &str, extra_items: usize) -> Vec<u8> {
+        let items: Vec<String> = (0..4000 + extra_items)
+            .map(|i| format!(r#"{{"ItemCount":{i},"ItemType":"/Lotus/Types/Items/MiscItems/Test{i}"}}"#))
+            .collect();
+        format!(
+            r#"{{"SubscribedToEmails":0,"RegularCredits":{credits},"MiscItems":[{}],"LastInventorySync":{{"$oid":"{sync}"}},"XPInfo":[]}}"#,
+            items.join(",")
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn keeps_newest_copy_even_when_smaller() {
+        // An hour-old copy (bigger: it still had a riven) and the fresh one, in either order.
+        let old = synced_inventory(1, "6b1cd5ba6978940ae1081ce2", 50);
+        let new = synced_inventory(2, "6b1ceb106978940ae1081d07", 0);
+        for mem in [surround(&[&old, &new]), surround(&[&new, &old])] {
+            let (snap, _) = find_inventory(&SliceSource(mem));
+            assert_eq!(snap.unwrap().bytes, new);
+        }
+        assert_eq!(sync_stamp(&new).as_deref(), Some("6b1ceb106978940ae1081d07"));
+        assert_eq!(sync_stamp(&fake_inventory(1)), None);
     }
 
     #[test]

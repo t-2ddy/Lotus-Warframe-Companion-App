@@ -314,6 +314,7 @@ fn store_capture(app: &AppHandle, shared: &Shared, raw: &[u8], captured_at: i64)
         Outcome::Baseline { .. } => eprintln!("[update] first capture for this account stored as the starting point"),
         Outcome::Changed { changes, .. } => eprintln!("[update] {} changes stored", changes.len()),
         Outcome::Unchanged => eprintln!("[update] no changes since the last capture"),
+        Outcome::Stale => eprintln!("[update] skipped an older inventory copy than the one stored"),
     }
     drop(name);
     drop(guard);
