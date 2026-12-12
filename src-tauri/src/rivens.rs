@@ -667,10 +667,22 @@ fn stats(data: &RivenData, kind: &RivenType, fp: &Fingerprint, disposition: f64,
 /// Grades a riven with the sheet and marks each stat as wanted / harmless.
 pub(crate) fn apply_grade(r: &mut RivenView, sheet: &GradeSheet) {
     let Some(rule) = rule_for(sheet, &r.kind, &r.weapon) else { return };
+    // Zoom is the best negative wherever the riven type can roll it (guns, not melee).
+    let short = r.item_type.rsplit('/').next().unwrap_or_default();
+    let zoom_rolls = data().types.get(short).is_some_and(|t| t.stats.contains_key("WeaponZoomFovMod"));
+    let zoomed;
+    let rule = if zoom_rolls {
+        zoomed = crate::riven_grades::zoom_best_negative(rule);
+        &zoomed
+    } else {
+        rule
+    };
     let buffs: Vec<&str> = r.stats.iter().filter(|s| s.good).map(|s| s.tag.as_str()).collect();
     let curses: Vec<&str> = r.stats.iter().filter(|s| !s.good).map(|s| s.tag.as_str()).collect();
     let g = grade(rule, &buffs, &curses);
-    r.best = Some(best_stats(rule, &buffs, &curses));
+    let mut best = best_stats(rule, &buffs, &curses);
+    best.split = crate::riven_grades::split_positives(&r.weapon, &buffs);
+    r.best = Some(best);
     let mut wanted = g.wanted.into_iter();
     for s in &mut r.stats {
         s.wanted = Some(if s.good { wanted.next().unwrap_or(false) } else { g.harmless_negative });
