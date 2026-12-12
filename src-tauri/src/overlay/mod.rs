@@ -417,6 +417,13 @@ pub fn start(app: &AppHandle, shared: Arc<Shared>) {
     match built {
         Ok(w) => {
             let _ = w.set_ignore_cursor_events(true);
+            // Left out of screen captures (WDA_EXCLUDEFROMCAPTURE): card reads copy the screen, so
+            // a panel dragged over a riven would otherwise be read instead of the card. Checked
+            // with the reader's own BitBlt of the screen DC (2026-12-12). Screenshot tools and
+            // streams don't show the overlay either.
+            if let Err(e) = w.set_content_protected(true) {
+                olog!("couldn't hide the overlay from screen captures: {e}");
+            }
         }
         Err(e) => olog!("couldn't create the overlay window: {e}"),
     }

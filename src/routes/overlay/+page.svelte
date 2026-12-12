@@ -92,6 +92,66 @@
     for (const p of ov.panels) if (p.riven) loadSimilar(p.riven);
   });
 
+  /**
+   * Riven panels can be dragged by their title bar while the overlay is clickable (Ctrl+Tab).
+   * Each kind of panel ("Riven", "Current", "New roll", "Preview") keeps its own offset from its
+   * default spot, as a fraction of the window, so it stays put at any resolution. Double-click the
+   * title bar to put it back.
+   */
+  type Offset = { x: number; y: number };
+  const OFFSETS_KEY = "overlay.panelOffsets.v2";
+  let offsets = $state<Record<string, Offset>>(
+    (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(OFFSETS_KEY) ?? "{}");
+        return saved && typeof saved === "object" ? saved : {};
+      } catch {
+        return {};
+      }
+    })(),
+  );
+  const saveOffsets = () => {
+    try {
+      localStorage.setItem(OFFSETS_KEY, JSON.stringify(offsets));
+    } catch {}
+  };
+  let drag: { role: string; startX: number; startY: number; from: Offset; rect: DOMRect } | null = null;
+
+  function dragStart(e: PointerEvent, role: string) {
+    if (!ov.interactive || e.button !== 0) return;
+    const panel = (e.currentTarget as HTMLElement).closest("section.panel");
+    if (!panel) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = { role, startX: e.clientX, startY: e.clientY, from: offsets[role] ?? { x: 0, y: 0 }, rect: panel.getBoundingClientRect() };
+    e.preventDefault();
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag) return;
+    const { innerWidth: w, innerHeight: h } = window;
+    // Keep the whole panel on screen.
+    const dx = Math.min(Math.max(e.clientX - drag.startX, -drag.rect.left), w - drag.rect.right);
+    const dy = Math.min(Math.max(e.clientY - drag.startY, -drag.rect.top), h - drag.rect.bottom);
+    offsets[drag.role] = { x: drag.from.x + dx / w, y: drag.from.y + dy / h };
+  }
+
+  function dragEnd() {
+    if (!drag) return;
+    drag = null;
+    saveOffsets();
+  }
+
+  function resetOffset(role: string) {
+    if (!ov.interactive) return;
+    delete offsets[role];
+    saveOffsets();
+  }
+
+  const offsetStyle = (role: string) => {
+    const o = offsets[role];
+    return o ? `translate: ${o.x * 100}vw ${o.y * 100}vh` : "";
+  };
+
   onMount(() => {
     // Transparent window: no page background.
     document.documentElement.style.background = "transparent";
@@ -199,8 +259,22 @@
 {:else if ov.visible}
   <div class="layer" class:interactive={ov.interactive}>
     {#each ov.panels as p (p.side)}
-      <section class="panel {p.side}">
-        <header>
+      <section
+        style={offsetStyle(p.role)}
+        class="panel {p.side}"
+        class:three={!!p.riven?.best?.split && !p.riven.best.split.single}
+      >
+        <header
+          role="group"
+          aria-label="Panel title (drag to move)"
+          class:draggable={ov.interactive}
+          title={ov.interactive ? "Drag to move · double-click to reset" : undefined}
+          onpointerdown={(e) => dragStart(e, p.role)}
+          onpointermove={dragMove}
+          onpointerup={dragEnd}
+          onpointercancel={dragEnd}
+          ondblclick={() => resetOffset(p.role)}
+        >
           {#if p.riven}
             <span
               class="grade {gradeClass(p.riven.grade)}"
@@ -291,7 +365,7 @@
 
         <footer>
           {#if ov.interactive}
-            <button class="done" onclick={() => invoke("overlay_done")}>Done</button> Clickable · Ctrl+Tab to return
+            <button class="done" onclick={() => invoke("overlay_done")}>Done</button> Clickable · drag the title to move · Ctrl+Tab to return
           {:else}
             Press <b>Ctrl+Tab</b> to interact
           {/if}
@@ -337,6 +411,11 @@
     --muted: #b9a3e0;
   }
 
+  /* Three ideal-stat columns (trial layout) need more room at the same text size. */
+  .panel.three {
+    width: clamp(340px, 29vw, 720px);
+  }
+
   .panel.left {
     left: 1.2vw;
   }
@@ -350,6 +429,16 @@
     align-items: center;
     gap: 0.5em;
     margin-bottom: 0.4em;
+  }
+
+  header.draggable {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  header.draggable:active {
+    cursor: grabbing;
   }
 
   h1 {
