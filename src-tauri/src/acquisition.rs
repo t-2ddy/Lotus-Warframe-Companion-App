@@ -273,6 +273,8 @@ pub struct Source {
     pub detail: String,
     /// Drop chance in percent.
     pub chance: Option<f64>,
+    /// Relic copies across all refinements, when a matching inventory capture is available.
+    pub relic_owned: Option<i64>,
     pub cost: Option<String>,
     pub vaulted: bool,
     /// Wiki page with more.
@@ -280,7 +282,7 @@ pub struct Source {
 }
 
 fn source(kind: &'static str, place: impl Into<String>, detail: impl Into<String>) -> Source {
-    Source { kind, place: place.into(), detail: detail.into(), chance: None, cost: None, vaulted: false, link: None }
+    Source { kind, place: place.into(), detail: detail.into(), chance: None, relic_owned: None, cost: None, vaulted: false, link: None }
 }
 
 /// One recommended place to farm a resource (`data/resource_farms.json`, built by
@@ -695,6 +697,22 @@ pub fn detail(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &str) ->
     let owned = foundry::totals(current, &PART_SECTIONS);
     let vendors: HashSet<&str> = wiki.offers.values().flatten().map(|o| o.vendor.as_str()).collect();
     let build = index.build_of(path);
+    let relic_stock = current.keys().any(|(section, _)| section == "MiscItems")
+        .then(|| crate::mastery::owned_relic_counts(index, current));
+    let drops_for = |path: &str| {
+        let mut sources = drop_sources(index, index.drops(path), &vendors);
+        if let Some(stock) = &relic_stock {
+            for relic in sources.iter_mut().filter(|s| s.kind == "relic") {
+                let path = index.path_by_name(&format!("{} Intact", relic.place))
+                    .or_else(|| index.path_by_name(&format!("{} Relic", relic.place)));
+                if let Some(info) = path.and_then(|p| index.get(p)).filter(|i| i.file == "Relics") {
+                    let (base, _) = crate::translate::wfcd::split_relic_name(&info.name);
+                    relic.relic_owned = Some(stock.get(base).copied().unwrap_or(0));
+                }
+            }
+        }
+        sources
+    };
 
     let ingredients: Vec<Ingredient> = item
         .parts
@@ -706,7 +724,7 @@ pub fn detail(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &str) ->
             let main = p.name == format!("{} Blueprint", item.name);
             let short = p.name.strip_prefix(&format!("{} ", item.name)).unwrap_or(&p.name);
             let base = p.name.strip_suffix(" Blueprint").unwrap_or(&p.name);
-            let mut sources = drop_sources(index, index.drops(&p.path), &vendors);
+            let mut sources = drops_for(&p.path);
             let mut recipe = None;
             let kind = if resource {
                 // Resources: the recommended farms when the hand list has them, else the
@@ -772,7 +790,7 @@ pub fn detail(index: &ItemIndex, wiki: &WikiData, current: &Flat, path: &str) ->
         sources.push(market_item(plat));
     }
     if recipe.is_none() {
-        sources.extend(drop_sources(index, index.drops(path), &vendors));
+        sources.extend(drops_for(path));
         sources.extend(wiki_sources(wiki, &item.name));
         if sources.is_empty() {
             sources.extend(nemesis_source(&item.name));
@@ -859,6 +877,34 @@ mod tests {
         assert_eq!((s.kind, s.detail.as_str(), s.link.as_deref()), ("enemy", "Enemy drop", Some("Captain Vor")));
         assert_eq!(c("Sanctuary Onslaught, Rotation B").kind, "activity");
         assert_eq!(c("Rare Orokin Storage Container").kind, "activity");
+    }
+
+    #[test]
+    fn foundry_relic_source_uses_exact_inventory_paths() {
+        let index = ItemIndex::build(&[
+            ("Melee".into(), br#"[{"uniqueName":"/CorufellPrime","name":"Corufell Prime","masterable":true,
+                "components":[{"uniqueName":"/Handle","itemCount":1}]}]"#.to_vec()),
+            ("Components".into(), br#"[{"uniqueName":"/Handle","name":"Handle",
+                "drops":[{"location":"Axi C12 Relic (Intact)","chance":11}]}]"#.to_vec()),
+            ("Relics".into(), br#"[
+                {"uniqueName":"/Lotus/Types/Game/Projections/T4VoidProjectionCitrinePrimeBBronze","name":"Axi C12 Intact"},
+                {"uniqueName":"/Lotus/Types/Game/Projections/T4VoidProjectionCitrinePrimeBPlatinum","name":"Axi C12 Radiant"},
+                {"uniqueName":"/OtherRelic","name":"Axi C11 Intact"}]"#.to_vec()),
+        ]);
+        let wiki = WikiData::default();
+        let stock = |current: &Flat| {
+            let item = detail(&index, &wiki, current, "/CorufellPrime").unwrap();
+            let recipe = item.recipe.unwrap();
+            let relic = &recipe.ingredients[0].sources[0];
+            assert_eq!(relic.place, "Axi C12");
+            relic.relic_owned
+        };
+
+        assert_eq!(stock(&Flat::new()), None);
+        let mut current = Flat::from([(("MiscItems".into(), "/OtherRelic".into()), 3)]);
+        assert_eq!(stock(&current), Some(0));
+        current.insert(("MiscItems".into(), "/Lotus/Types/Game/Projections/T4VoidProjectionCitrinePrimeBPlatinum".into()), 2);
+        assert_eq!(stock(&current), Some(2));
     }
 
     #[test]

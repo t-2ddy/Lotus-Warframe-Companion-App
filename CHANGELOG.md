@@ -5,6 +5,10 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+### Fixed
+- Foundry: relic drop sources show how many you own across all refinements. Relics with zero
+  copies are greyed out.
+
 ## [1.4.0] — 2026-12-12
 
 ### Added
