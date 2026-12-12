@@ -84,7 +84,8 @@
 
   async function flushPrices() {
     flushTimer = undefined;
-    const keys = [...pending].map((k) => {
+    const batch = [...pending];
+    const keys = batch.map((k) => {
       const i = k.lastIndexOf("#");
       return { path: k.slice(0, i), rank: Number(k.slice(i + 1)) };
     });
@@ -94,7 +95,7 @@
       const result = await invoke<PriceView[]>("request_prices", { keys });
       for (const p of result) prices[priceKey(p.path, p.rank)] = p;
     } catch {
-      // Leave those rows showing "…"; they'll be asked again after a reload.
+      for (const k of batch) requested.delete(k);
     }
   }
 
@@ -391,6 +392,7 @@
     return () => {
       off.then((f) => f());
       offPrice.then((f) => f());
+      clearTimeout(flushTimer);
       observer?.disconnect();
     };
   });
