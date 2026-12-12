@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { closeWelcome } from "$lib/welcomeState.svelte";
+  import { focusTrap } from "$lib/focusTrap";
 
   function toTools() {
     closeWelcome();
@@ -15,7 +16,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && closeWelcome()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="welcome-title" use:focusTrap>
     <header>
       <img src="/lotus.png" alt="" />
       <h1 id="welcome-title">Welcome to Lotus</h1>
