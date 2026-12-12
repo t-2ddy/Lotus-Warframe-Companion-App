@@ -633,11 +633,11 @@ pub struct Identified {
 }
 
 /// One step of the number as the card shows it, in raw units: `x0.98` (0.01), `+13.5%` (0.001),
-/// `+0.3 Range` (0.1).
+/// `+0.3 Range` (0.1), `+90.2 Parry Angle` (0.001).
 fn display_step(stat: &CardStat, data_label: &str) -> f64 {
     match stat.unit {
         Unit::Times => 0.01,
-        _ if data_label.contains("|val|%") => 0.001,
+        _ if rivens::shown_as_percent(data_label) => 0.001,
         _ => 0.1,
     }
 }
@@ -645,7 +645,7 @@ fn display_step(stat: &CardStat, data_label: &str) -> f64 {
 fn raw_value(stat: &CardStat, data_label: &str) -> f64 {
     match stat.unit {
         Unit::Times => stat.value - 1.0,
-        _ if data_label.contains("|val|%") => stat.value / 100.0,
+        _ if rivens::shown_as_percent(data_label) => stat.value / 100.0,
         _ => stat.value,
     }
 }
@@ -1634,6 +1634,21 @@ mod spliced_tests {
         assert_eq!(texts, ["+134.1% Critical Damage", "+185.1% Critical Chance", "+119.3% Status Damage", "-46.7% Reload Speed"]);
         assert!(!r.view.stats[2].pending && r.view.stats[2].good);
         assert!(r.view.stats.iter().all(|s| s.letter != "?"), "{:?}", r.view.stats);
+    }
+
+    #[test]
+    fn parry_angle_is_a_percentage_without_its_sign() {
+        // overlay.log 2026-12-06: "couldn't read +90.2 Parry Angle (no repair fits)". The card
+        // shows 0.902 as "+90.2" with no "%", and DE's label has none either.
+        let d = &rivens::bundled_flat(); // as the app runs it
+        let melee = &d.types["PlayerMeleeWeaponRandomModRare"];
+        assert_eq!(match_label(melee, "parryangle").as_deref(), Some("WeaponMeleeParryAngleMod"));
+        let c = card("Praedos Laci- / paradra / +56.2% Attack Speed / +90.2 Parry Angle / +26.5 Initial Combo / -62% Heavy Attack / Efficiency / MR 14 / 030");
+        let r = rebuild(d, &GradeSheet::default(), "PlayerMeleeWeaponRandomModRare", &c, None, None).unwrap();
+        let texts: Vec<&str> = r.view.stats.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["+56.2% Attack Speed", "+90.2 Parry Angle", "+26.5 Initial Combo", "-62% Heavy Attack Efficiency"]);
+        assert!(r.view.stats.iter().all(|s| !s.pending), "{:?}", r.view.stats);
+        assert!(r.notes.is_empty(), "{:?}", r.notes);
     }
 }
 

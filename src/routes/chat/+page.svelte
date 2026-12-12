@@ -142,9 +142,8 @@
       invoke<string[]>("item_names")
         .then((names) => (gameItems = names.map((n) => toItem(n, false))))
         .catch(() => {});
-    loadNames();
-    const off = listen("inventory-updated", loadNames);
-    invoke<{ rivens: { weapon: string; name: string }[] }>("get_rivens")
+    const loadRivens = () =>
+      invoke<{ rivens: { weapon: string; name: string }[] }>("get_rivens")
       .then((page) => {
         const names = new Set(page.rivens.filter((r) => r.name).map((r) => `${r.weapon} ${r.name}`));
         rivenItems = [...names].map((n) => toItem(n, true));
@@ -156,6 +155,13 @@
         rivensLoaded = true;
       })
       .catch(() => {});
+    const loadAll = () => {
+      loadNames();
+      loadRivens();
+    };
+    loadAll();
+    // A capture can add, remove or rename rivens (trades, rerolls), so reload them too.
+    const off = listen("inventory-updated", loadAll);
     return () => {
       off.then((f) => f());
     };

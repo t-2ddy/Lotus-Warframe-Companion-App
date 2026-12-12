@@ -9,6 +9,40 @@ it's 0.x, anything may still change.
 - Foundry: relic drop sources show how many you own across all refinements. Relics with zero
   copies are greyed out.
 
+## [1.4.0] — 2026-12-12
+
+### Added
+- Overlay: riven panels can be moved. Press Ctrl+Tab, then drag a panel by its title bar. The
+  chat-link panel and the reroll Current and New roll panels each keep their own spot (saved as a
+  share of the window, so it holds at any resolution); double-click the title bar to reset.
+- Rivens: a hand-picked ideal positives list on Burston and Ambassador (Crit damage and Crit chance
+  best, Multishot; spliced Viral and Weak point damage best, Corrosive). Burston shows it as one
+  column with the best first; Ambassador as Stats and Spliced stats side by side in one card.
+
+### Changed
+- Rivens: Zoom is the best negative on every weapon whose riven can roll it (guns, not melee). It
+  heads Ideal negatives, is added where the grading sheet leaves it out, and a Zoom negative counts
+  as harmless in the grade.
+- Rivens: riven stat values from DE's own Public Export now replace Public Export Plus's, which
+  lags. Impact, Puncture and Slash are 0.02 on every riven type (were 0.0133; archgun 0.01).
+  Cached riven data built by older versions is rebuilt at startup.
+- Overlay: the overlay window is left out of screen captures, so a panel moved over a riven card
+  doesn't spoil the card read. OBS, Discord streaming and screenshot tools don't show it either.
+
+### Fixed
+- Rivens and inventory: after a trade, captures could keep saving an older copy of the inventory
+  still in the game's memory (the scanner kept the largest copy, and trading a riven away makes the
+  inventory smaller), so traded rivens stayed listed and new ones never appeared. The copy with the
+  newest `LastInventorySync` now wins, and a capture older than the stored one is skipped.
+- Chat: riven suggestions update after every capture instead of only when the page opens.
+
+## [1.3.2] — 2026-12-06
+
+### Fixed
+- Rivens: Parry Angle is read and graded. Cards show it as "+90.2 Parry Angle" with no "%", but
+  it is a percentage (wiki: Riven Mods), so the reader took it as 90.2 instead of 0.902, no rank
+  fit, and the stat was left as "not read". Owned rivens showed it as "+0.9" for the same reason.
+
 ## [1.3.1] — 2026-12-01
 
 ### Changed

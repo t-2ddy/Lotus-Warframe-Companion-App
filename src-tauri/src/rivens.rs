@@ -309,6 +309,14 @@ pub fn curse_base(s: &StatInfo) -> f64 {
     if curse_only(s) { s.value.abs() } else { s.value }
 }
 
+/// Whether a stat's number shows as a percentage of its value (`|val|% Zoom`: 0.452 → 45.2).
+/// Parry Angle too, though neither DE's label nor the card has a "%" (wiki, Riven Mods: "Bonus
+/// is a percentage despite not being shown as such in-game"): a card's "+90.2 Parry Angle" is
+/// 0.902, not 90.2, so taken as plain it fit no rank and was never read.
+pub fn shown_as_percent(label: &str) -> bool {
+    label.contains("|val|%") || label_name(label) == "Parry Angle"
+}
+
 /// A stat label without its number: `|val|% Zoom` → "Zoom".
 pub fn label_name(label: &str) -> String {
     let rest = label.replace("|val|", "");
@@ -366,7 +374,7 @@ pub(crate) fn stat_text(tag: &str, label: &str, value: f64) -> String {
     let number = if is_faction(tag) {
         format!("x{:.2}", 1.0 + value)
     } else {
-        let shown = if label.contains("|val|%") { value * 100.0 } else { value };
+        let shown = if shown_as_percent(label) { value * 100.0 } else { value };
         let rounded = (shown * 10.0).round() / 10.0;
         let sign = if rounded > 0.0 { "+" } else if rounded < 0.0 { "-" } else { "" };
         let abs = rounded.abs();
@@ -659,10 +667,22 @@ fn stats(data: &RivenData, kind: &RivenType, fp: &Fingerprint, disposition: f64,
 /// Grades a riven with the sheet and marks each stat as wanted / harmless.
 pub(crate) fn apply_grade(r: &mut RivenView, sheet: &GradeSheet) {
     let Some(rule) = rule_for(sheet, &r.kind, &r.weapon) else { return };
+    // Zoom is the best negative wherever the riven type can roll it (guns, not melee).
+    let short = r.item_type.rsplit('/').next().unwrap_or_default();
+    let zoom_rolls = data().types.get(short).is_some_and(|t| t.stats.contains_key("WeaponZoomFovMod"));
+    let zoomed;
+    let rule = if zoom_rolls {
+        zoomed = crate::riven_grades::zoom_best_negative(rule);
+        &zoomed
+    } else {
+        rule
+    };
     let buffs: Vec<&str> = r.stats.iter().filter(|s| s.good).map(|s| s.tag.as_str()).collect();
     let curses: Vec<&str> = r.stats.iter().filter(|s| !s.good).map(|s| s.tag.as_str()).collect();
     let g = grade(rule, &buffs, &curses);
-    r.best = Some(best_stats(rule, &buffs, &curses));
+    let mut best = best_stats(rule, &buffs, &curses);
+    best.split = crate::riven_grades::split_positives(&r.weapon, &buffs);
+    r.best = Some(best);
     let mut wanted = g.wanted.into_iter();
     for s in &mut r.stats {
         s.wanted = Some(if s.good { wanted.next().unwrap_or(false) } else { g.harmless_negative });

@@ -292,6 +292,49 @@ pub struct BestStats {
     pub harmless: Vec<BestStat>,
     /// The build this riven comes closest to.
     pub matched: usize,
+    /// Test layout (Burston and Ambassador for now): the ideal positives in two columns, classic stats and
+    /// spliced traits, each marked best or not. Shown in place of the single positives column.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<SplitPositives>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitPositives {
+    pub stats: Vec<SplitStat>,
+    pub spliced: Vec<SplitStat>,
+    /// Show both lists as one column (best first) instead of two.
+    pub single: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitStat {
+    pub name: String,
+    pub has: bool,
+    pub best: bool,
+}
+
+/// Hand-picked two-column positives, (code, best): a trial on a few weapons before any wider change.
+const CRIT_STATS: &[(&str, bool)] = &[("CD", true), ("CC", true), ("MS", false)];
+const CRIT_SPLICED: &[(&str, bool)] = &[("VIRAL", true), ("WEAKDMG", true), ("CORRO", false)];
+/// (weapon, stats, spliced, one column).
+const SPLIT_TRIAL: [(&str, &[(&str, bool)], &[(&str, bool)], bool); 2] = [
+    ("burston", CRIT_STATS, CRIT_SPLICED, true),
+    ("ambassador", CRIT_STATS, CRIT_SPLICED, false),
+];
+
+/// The trial's two columns for a weapon (any name [`normalise`] maps to it), marked with the
+/// riven's positives.
+pub fn split_positives(weapon: &str, buffs: &[&str]) -> Option<SplitPositives> {
+    let name = normalise(weapon);
+    let (_, stats, spliced, single) = SPLIT_TRIAL.iter().find(|(w, ..)| *w == name)?;
+    let col = |list: &[(&str, bool)]| {
+        list.iter()
+            .map(|&(code, best)| SplitStat { name: code_name(code), has: buffs.iter().any(|t| matches(code, t)), best })
+            .collect()
+    };
+    Some(SplitPositives { stats: col(stats), spliced: col(spliced), single: *single })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -309,6 +352,14 @@ pub struct BestStat {
     pub name: String,
     /// The riven has it (as a positive, or for `harmless`, as its negative).
     pub has: bool,
+}
+
+/// The rule with Zoom as the best negative (first in the harmless list, added if the sheet's row
+/// leaves it out): Zoom is the best negative on every weapon whose riven type can roll it.
+pub fn zoom_best_negative(rule: &Rule) -> Rule {
+    let mut harmless: Vec<String> = vec!["ZOOM".into()];
+    harmless.extend(rule.harmless.iter().filter(|c| c.as_str() != "ZOOM").cloned());
+    Rule { combos: rule.combos.clone(), harmless }
 }
 
 /// The weapon's best stats with what this riven has (positive tags `buffs`, negative `curses`).
@@ -329,7 +380,7 @@ pub fn best_stats(rule: &Rule, buffs: &[&str], curses: &[&str]) -> BestStats {
     };
     let matched = (0..builds.len()).max_by_key(|&i| (score(&builds[i]), std::cmp::Reverse(i))).unwrap_or(0);
     let always = ALWAYS_BEST.iter().map(|c| stat(&c.to_string(), buffs)).collect();
-    BestStats { harmless: rule.harmless.iter().map(|c| stat(c, curses)).collect(), builds, always, matched }
+    BestStats { harmless: rule.harmless.iter().map(|c| stat(c, curses)).collect(), builds, always, matched, split: None }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -395,6 +446,30 @@ mod tests {
         assert!(torid.harmless.iter().any(|s| s.name == "Zoom" && s.has));
         let always: Vec<(&str, bool)> = torid.always.iter().map(|s| (s.name.as_str(), s.has)).collect();
         assert_eq!(always, [("Corrosive", false), ("Viral", true)]);
+    }
+
+    #[test]
+    fn burston_trial_splits_positives() {
+        let s = split_positives("Burston Prime", &["WeaponCritDamageMod", "WeaponViralDamageMod"]).unwrap();
+        let row = |v: &[SplitStat]| v.iter().map(|x| (x.name.clone(), x.best, x.has)).collect::<Vec<_>>();
+        let t = |n: &str, b, h| (n.to_string(), b, h);
+        assert_eq!(row(&s.stats), [t("Crit damage", true, true), t("Crit chance", true, false), t("Multishot", false, false)]);
+        assert_eq!(row(&s.spliced), [t("Viral", true, true), t("Weak point damage", true, false), t("Corrosive", false, false)]);
+        assert!(s.single, "Burston shows one column");
+        let amb = split_positives("Ambassador", &[]).unwrap();
+        assert_eq!((amb.spliced.len(), amb.single), (3, false));
+        assert!(split_positives("Braton", &[]).is_none(), "only the trial weapons");
+    }
+
+    #[test]
+    fn zoom_becomes_the_best_negative() {
+        let rule = Rule { combos: vec![], harmless: vec!["REC".into(), "ZOOM".into(), "IMP".into()] };
+        assert_eq!(zoom_best_negative(&rule).harmless, ["ZOOM", "REC", "IMP"]);
+        let without = Rule { combos: vec![], harmless: vec!["PUNC".into()] };
+        assert_eq!(zoom_best_negative(&without).harmless, ["ZOOM", "PUNC"], "added when the row lacks it");
+        // A Zoom negative now counts as harmless in the grade.
+        let g = grade(&zoom_best_negative(&without), &["WeaponCritDamageMod"], &["WeaponZoomFovMod"]);
+        assert!(g.harmless_negative);
     }
 
     #[test]

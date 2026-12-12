@@ -95,6 +95,8 @@ pub enum Outcome {
     Changed { snapshot_id: i64, changes: Vec<Change> },
     /// Identical flat state; no item history snapshot added.
     Unchanged,
+    /// Older than the inventory already stored (a leftover copy in game memory): nothing saved.
+    Stale,
 }
 
 /// A recorded change with when it was seen.
@@ -165,7 +167,22 @@ impl Store {
         let outdated = self.stored_version(&inv.account).map_err(|e| e.to_string())?.is_some_and(|v| v < FLATTEN_VERSION);
         let baseline = before.is_empty() || outdated;
         let changes = if baseline { Vec::new() } else { diff(&before, &inv.values) };
+        // Never roll back to an older inventory: newer ones can be smaller, and only a stale copy
+        // may be left in memory by the time a capture runs.
+        let sync_key = format!("inventory_sync:{}", inv.account);
+        let sync = crate::capture::sync_stamp(raw);
+        if let (Some(new), Some(stored)) = (&sync, self.setting(&sync_key).map_err(|e| e.to_string())?) {
+            if *new < stored {
+                return Ok(Outcome::Stale);
+            }
+        }
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
+        if let Some(sync) = &sync {
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [&sync_key, sync],
+            ).map_err(|e| e.to_string())?;
+        }
         if inv.account != "unknown" {
             Self::save_daily_limits(&tx, inv, captured_at)?;
         }
@@ -436,6 +453,29 @@ mod tests {
                 "MiscItems":[{{"ItemCount":5,"ItemType":"/Lotus/Types/Items/MiscItems/Ferrite"}}{barrel}]}}"#
         );
         (parse(raw.as_bytes()).unwrap(), raw.into_bytes())
+    }
+
+    #[test]
+    fn older_copy_is_not_stored_over_a_newer_one() {
+        let with_sync = |credits: i64, sync: &str, riven: bool| {
+            let riven = if riven {
+                r#",{"ItemId":{"$oid":"r1"},"ItemType":"/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare","UpgradeFingerprint":"{}"}"#
+            } else {
+                ""
+            };
+            let raw = format!(
+                r#"{{"Created":{{"$date":{{"$numberLong":"1500000000000"}}}},"RegularCredits":{credits},"Upgrades":[{{"ItemId":{{"$oid":"m1"}},"ItemType":"/Lotus/Upgrades/Mods/Rifle/Serration"}}{riven}],"LastInventorySync":{{"$oid":"{sync}"}}}}"#
+            );
+            (parse(raw.as_bytes()).unwrap(), raw.into_bytes())
+        };
+        let mut store = Store::open_in_memory().unwrap();
+        let (old, old_raw) = with_sync(100, "6b1cd5ba6978940ae1081ce2", true);
+        let (new, new_raw) = with_sync(200, "6b1ceb106978940ae1081d07", false);
+        store.apply(&old, &old_raw, 1).unwrap();
+        assert!(matches!(store.apply(&new, &new_raw, 2).unwrap(), Outcome::Changed { .. }));
+        assert_eq!(store.apply(&old, &old_raw, 3).unwrap(), Outcome::Stale);
+        assert!(store.rivens(&new.account).unwrap().is_empty(), "the traded riven stays gone");
+        assert_eq!(store.current(&new.account).unwrap()[&("Currency".into(), "RegularCredits".into())], 200);
     }
 
     #[test]
