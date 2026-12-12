@@ -5,9 +5,20 @@ it's 0.x, anything may still change.
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-12
+
 ### Fixed
 - Foundry: relic drop sources show how many you own across all refinements. Relics with zero
   copies are greyed out.
+- Foundry: a failed load shows a notice with Retry instead of staying on "Loading…" (or quietly
+  keeping old data).
+- Inventory and Mastery Helper: market prices that failed to load are asked again (on scroll or
+  sort in Inventory, and for parts added by a new capture in Mastery Helper's With platinum)
+  instead of staying blank until a restart.
+- Overlay: links to similar riven auctions on warframe.market open; only item pages were allowed.
+- Popups (riven, Welcome, What's New, the full-screen currency chart, Mastery Helper's crafting
+  tree and relic detail) keep the keyboard inside them, like the item popup already did, and
+  move focus into the popup when it opens.
 
 ## [1.4.0] — 2026-12-12
 

@@ -7,6 +7,16 @@ export type ReleaseNote = { version: string; fixes: string[] };
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.4.1",
+    fixes: [
+      "Foundry: relic drop sources show how many of each relic you own. Relics you have none of are greyed out.",
+      "Foundry: if the page fails to load, a Retry button shows instead of an endless \"Loading…\".",
+      "Inventory and Mastery Helper: market prices that failed to load are tried again instead of staying blank.",
+      "Overlay: links to similar riven auctions on warframe.market now open.",
+      "Popups keep the keyboard inside them, so Tab no longer reaches the page behind.",
+    ],
+  },
+  {
     version: "1.4.0",
     fixes: [
       "Rivens: traded, sold and newly bought rivens now update. The app sometimes kept reading an older copy of your inventory.",
